@@ -8,7 +8,7 @@ pydantic>=2.8,<3
 openpyxl>=3.1,<4
 pypdf>=5,<7
 python-docx>=1.1,<2
-Pillow>=10,<13
+Pillow>=13,<14
 pytesseract>=0.3.10,<1
 PyMuPDF>=1.24,<2
 qrcode>=7.4,<9
@@ -16,6 +16,6 @@ psutil>=6,<8; sys_platform == 'win32'
 # Base des fuseaux horaires : absente de Windows (ZoneInfo « Africa/Casablanca »).
 tzdata>=2024.1
 
-# Persistent PostgreSQL and private remote storage on Vercel.
 psycopg[binary]==3.3.9
 requests==2.34.2
+alembic>=1.13,<2

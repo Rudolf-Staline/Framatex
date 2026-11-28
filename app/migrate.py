@@ -35,7 +35,7 @@ REVISIONS = ('0001_baseline', '0002_launch_scope', '0003_pilot_reports', '0004_c
              '0008_optional_rules', '0009_visible_checklist_duplicates', '0010_document_intake',
              '0011_business_memory', '0012_document_intelligence', '0012b_document_search',
              '0013_access_management', '0014_business_memory_folder_access',
-             '0015_document_soft_deletion', '0016_order_sheet')
+             '0015_document_soft_deletion', '0016_order_sheet', '0017_optional_documents', '0018_document_purge', '0019_idempotency')
 
 
 def _versions(conn):
@@ -43,41 +43,81 @@ def _versions(conn):
     return {v for v, in conn.execute(text('SELECT version FROM schema_migrations'))}
 
 
-def migrate_postgresql():
-    """Initialize an isolated PostgreSQL schema; never alter the archived schema."""
-    with engine.begin() as conn:
-        conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:name))"), {"name": PG_SCHEMA})
-        conn.exec_driver_sql(f'CREATE SCHEMA IF NOT EXISTS "{PG_SCHEMA}"')
-        conn.exec_driver_sql(f'REVOKE ALL ON SCHEMA "{PG_SCHEMA}" FROM PUBLIC')
-        # PostgreSQL gets the current model schema, not the historical SQLite DDL.
-        inspector = inspect(conn)
-        existing = set(inspector.get_table_names(schema=PG_SCHEMA))
-        if existing and 'schema_migrations' not in existing:
-            raise RuntimeError("Schéma PostgreSQL existant sans registre de migrations")
-        if 'schema_migrations' in existing:
-            done = {v for v, in conn.execute(text("SELECT version FROM schema_migrations"))}
-            if done != set(REVISIONS):
-                raise RuntimeError("Migration PostgreSQL supplémentaire requise")
-        Base.metadata.create_all(bind=conn)
-        conn.execute(text('''CREATE TABLE IF NOT EXISTS document_content_fts (
-            version_id VARCHAR(36) PRIMARY KEY, content TEXT NOT NULL,
-            title TEXT NOT NULL, "references" TEXT NOT NULL)'''))
-        conn.execute(text("""CREATE INDEX IF NOT EXISTS ix_document_content_fts_pg
-            ON document_content_fts USING GIN (to_tsvector('simple', content || ' ' || title || ' ' || "references"))"""))
-        for revision in REVISIONS:
-            conn.execute(text("INSERT INTO schema_migrations VALUES (:v, :d) ON CONFLICT (version) DO NOTHING"),
-                         {"v": revision, "d": datetime.now(timezone.utc).isoformat()})
-        inspector = inspect(conn)
-        for table in Base.metadata.tables.values():
-            actual = {c['name'] for c in inspector.get_columns(table.name, schema=PG_SCHEMA)}
-            if set(table.columns.keys()) - actual:
-                raise RuntimeError(f"Colonnes manquantes dans {table.name}")
-    return REVISIONS
-
-
 def migrate():
+    """Applique les révisions manquantes.
+
+    SQLite : migrateur historique (0001→0019) sous verrou de fichier.
+    PostgreSQL : révisions Alembic (migrations/versions) sous verrou consultatif PostgreSQL : un seul
+    processus migre ; les autres attendent puis constatent la base à jour."""
     if engine.dialect.name == 'postgresql':
         return migrate_postgresql()
+    with _migration_lock():
+        return _migrate()
+
+
+def _alembic_config():
+    from alembic.config import Config
+    root = Path(__file__).resolve().parents[1]
+    config = Config(str(root / 'alembic.ini'))
+    config.set_main_option('script_location', str(root / 'migrations'))
+    return config
+
+
+def postgresql_heads() -> tuple[str | None, str]:
+    """(révision appliquée, révision attendue) de la base PostgreSQL."""
+    from alembic.runtime.migration import MigrationContext
+    from alembic.script import ScriptDirectory
+    head = ScriptDirectory.from_config(_alembic_config()).get_current_head()
+    with engine.connect() as conn:
+        return MigrationContext.configure(conn, opts={"version_table_schema": PG_SCHEMA}).get_current_revision(), head
+
+
+def migrate_postgresql():
+    from alembic import command
+    config = _alembic_config()
+    with engine.begin() as conn:
+        conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:schema))"), {"schema": PG_SCHEMA})
+        conn.exec_driver_sql(f'CREATE SCHEMA IF NOT EXISTS "{PG_SCHEMA}"')
+        conn.exec_driver_sql(f'REVOKE ALL ON SCHEMA "{PG_SCHEMA}" FROM PUBLIC')
+        config.attributes['connection'] = conn
+        command.upgrade(config, 'head')
+    current, head = postgresql_heads()
+    return [current or 'aucune']
+
+
+class _migration_lock:
+    def __init__(self, timeout=120):
+        from .core import DATA_DIR
+        self.path, self.timeout, self.fd = Path(DATA_DIR) / '.migration.lock', timeout, None
+
+    def __enter__(self):
+        import os
+        import time
+        started = time.monotonic()
+        while True:
+            try:
+                self.fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(self.fd, str(os.getpid()).encode())
+                return self
+            except FileExistsError:
+                try:                                        # verrou orphelin (processus arrêté brutalement)
+                    if time.time() - self.path.stat().st_mtime > self.timeout:
+                        self.path.unlink(missing_ok=True)
+                        continue
+                except FileNotFoundError:
+                    continue
+                if time.monotonic() - started > self.timeout:
+                    raise RuntimeError('Migration déjà en cours dans un autre processus (verrou non libéré)')
+                time.sleep(.2)
+
+    def __exit__(self, *exc):
+        import os
+        if self.fd is not None:
+            os.close(self.fd)
+        self.path.unlink(missing_ok=True)
+
+
+def _migrate():
     if engine.dialect.name != 'sqlite':
         raise RuntimeError('Le migrateur MVP gère SQLite seulement. Ne pas démarrer sur une base PostgreSQL sans migrations spécifiques.')
     # Back up the real SQLite database before any legacy ALTER TABLE.
@@ -113,7 +153,7 @@ def migrate():
                                 'pending_document_uploads', 'document_identifications',
                                 'business_partners', 'business_partner_aliases', 'launch_partners',
                                 'internal_experience_decisions', 'collaborator_profiles',
-                                'launch_assignments', 'legacy_access_proposals'}
+                                'launch_assignments', 'legacy_access_proposals', 'optional_document_cases', 'storage_purge_queue', 'retention_clearances', 'idempotency_keys'}
                 missing = (set(Base.metadata.tables) - later_tables) - existing
                 if missing:
                     raise RuntimeError('Base antérieure incomplète : tables manquantes : ' + ', '.join(sorted(missing)))
@@ -285,6 +325,49 @@ def migrate():
                 conn.execute(text(f'CREATE INDEX IF NOT EXISTS {name} ON {table} ({column})'))
             conn.execute(text('INSERT INTO schema_migrations VALUES (:v, :d)'),
                          {'v':'0016_order_sheet','d':datetime.now(timezone.utc).isoformat()})
+        if '0017_optional_documents' not in done:
+            # Documents complémentaires facultatifs : table des cases et rattachement additif des documents.
+            conn.execute(text("""CREATE TABLE IF NOT EXISTS optional_document_cases (
+              id VARCHAR(36) PRIMARY KEY,
+              launch_id VARCHAR(36) NOT NULL REFERENCES launches(id),
+              folder_slug VARCHAR(12) NOT NULL,
+              title VARCHAR(160) NOT NULL,
+              description TEXT,
+              created_by VARCHAR(36) NOT NULL REFERENCES users(id),
+              created_at DATETIME NOT NULL,
+              updated_at DATETIME,
+              deleted_at DATETIME,
+              deleted_by VARCHAR(36) REFERENCES users(id))"""))
+            conn.execute(text('CREATE INDEX IF NOT EXISTS ix_optional_document_cases_launch_folder ON optional_document_cases (launch_id, folder_slug)'))
+            if 'optional_case_id' not in {c['name'] for c in inspect(conn).get_columns('documents')}:
+                conn.execute(text('ALTER TABLE documents ADD COLUMN optional_case_id VARCHAR(36) REFERENCES optional_document_cases(id)'))
+            conn.execute(text('CREATE INDEX IF NOT EXISTS ix_documents_optional_case_id ON documents (optional_case_id)'))
+            conn.execute(text('INSERT INTO schema_migrations VALUES (:v, :d)'),
+                         {'v':'0017_optional_documents','d':datetime.now(timezone.utc).isoformat()})
+        if '0018_document_purge' not in done:
+            # Suppression définitive : file d'effacement des fichiers et vérifications de conservation.
+            conn.execute(text("""CREATE TABLE IF NOT EXISTS storage_purge_queue (
+              id VARCHAR(36) PRIMARY KEY, disk_name VARCHAR(80) NOT NULL, created_at DATETIME NOT NULL,
+              done_at DATETIME, outcome VARCHAR(40))"""))
+            conn.execute(text('CREATE INDEX IF NOT EXISTS ix_storage_purge_queue_disk_name ON storage_purge_queue (disk_name)'))
+            conn.execute(text("""CREATE TABLE IF NOT EXISTS retention_clearances (
+              id VARCHAR(36) PRIMARY KEY, document_id VARCHAR(36) NOT NULL, version_id VARCHAR(36),
+              reason TEXT NOT NULL, cleared_by VARCHAR(36) NOT NULL REFERENCES users(id), cleared_at DATETIME NOT NULL)"""))
+            conn.execute(text('CREATE INDEX IF NOT EXISTS ix_retention_clearances_document_id ON retention_clearances (document_id)'))
+            # Index de performance mesurés (P0 optimisation) : versions par document, audit par cible et par date.
+            conn.execute(text('CREATE INDEX IF NOT EXISTS ix_document_versions_document_id ON document_versions (document_id)'))
+            conn.execute(text('CREATE INDEX IF NOT EXISTS ix_document_versions_sha256 ON document_versions (sha256)'))
+            conn.execute(text('CREATE INDEX IF NOT EXISTS ix_audit_events_target_id ON audit_events (target_id)'))
+            conn.execute(text('CREATE INDEX IF NOT EXISTS ix_audit_events_occurred_at ON audit_events (occurred_at)'))
+            conn.execute(text('INSERT INTO schema_migrations VALUES (:v, :d)'),
+                         {'v':'0018_document_purge','d':datetime.now(timezone.utc).isoformat()})
+        if '0019_idempotency' not in done:
+            conn.execute(text("""CREATE TABLE IF NOT EXISTS idempotency_keys (
+              id VARCHAR(36) PRIMARY KEY, user_id VARCHAR(36) NOT NULL, scope VARCHAR(60) NOT NULL, key VARCHAR(80) NOT NULL,
+              response TEXT NOT NULL, created_at DATETIME NOT NULL, UNIQUE (user_id, scope, key))"""))
+            conn.execute(text('CREATE INDEX IF NOT EXISTS ix_idempotency_keys_created_at ON idempotency_keys (created_at)'))
+            conn.execute(text('INSERT INTO schema_migrations VALUES (:v, :d)'),
+                         {'v':'0019_idempotency','d':datetime.now(timezone.utc).isoformat()})
         # Defensive consistency check: pre-0.15 historical tables stay untouched.
         cols = {c['name'] for c in inspect(conn).get_columns('launches')}
         if 'restricted' not in cols or 'launch_members' not in inspect(conn).get_table_names():
