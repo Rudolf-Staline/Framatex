@@ -30,15 +30,17 @@ def data_dir(root: Path) -> Path:
 
 
 def database_configuration(root: Path, data: Path):
-    url_str = os.getenv('DATABASE_URL')
+    url_str = os.getenv('DATABASE_URL', '').strip()
     if not url_str:
         if os.getenv('VERCEL'):
             raise RuntimeError('DATABASE_URL persistent est obligatoire sur Vercel; SQLite /tmp est interdit')
-        url_str = f'sqlite:///{data / "framat.db"}'
+        raise RuntimeError("DATABASE_URL PostgreSQL est absente. Aucun repli SQLite n'est effectué.")
     url = make_url(url_str)
     if url.get_backend_name() == 'sqlite':
         if os.getenv('VERCEL'):
             raise RuntimeError('SQLite persistant est impossible sur Vercel : configurer PostgreSQL')
+        if os.getenv('FRAMATEX_LEGACY_SQLITE_MODE') != '1':
+            raise RuntimeError("SQLite est réservé aux outils historiques de migration.")
         return url_str, {'connect_args': {'check_same_thread': False, 'timeout': 15}}, None
     if url.get_backend_name() != 'postgresql':
         raise RuntimeError('SGBD inconnu : utiliser SQLite local ou PostgreSQL')
