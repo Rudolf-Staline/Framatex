@@ -672,3 +672,34 @@ body.fx-pro :focus-visible { outline: 2px solid var(--p-cyan); outline-offset: 2
 .fx-pro .hist-doc { margin-top: 18px; } .fx-pro .hist-doc h3 { font-size: 14px; margin: 0 0 6px; }
 .fx-pro .dv-side .hist-row { grid-template-columns: 82px minmax(0, 1fr); } .fx-pro .dv-side .hist-act { grid-column: 2; }
 @media (max-width: 720px) { .fx-pro .hist-row { grid-template-columns: minmax(0, 1fr); } }
+
+/* Actualisation en cours d’une commande : curseur d’attente, sans changement visuel. */
+body[aria-busy="true"] .content { cursor: progress; }
+
+/* Recherche du technicien (Mes commandes, Mes sous-dossiers) : mêmes champs que les filtres existants. */
+.ops-filters.ts-search { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto auto; }
+.ops-filters.ts-search .ts-q { grid-column: auto; }
+.ts-table .acc-folder-chips { margin: 0; }
+@media (max-width: 720px) { .ops-filters.ts-search { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .ops-filters.ts-search .ts-q { grid-column: 1 / -1; } }
+
+/* Documents complémentaires facultatifs : même langage visuel que « Autres pièces du sous-dossier ». */
+.dj-optional-docs { display: grid; gap: 12px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--fx-line); }
+.dj-optional-intro h3 { margin: 4px 0 6px; font: 600 13px/1.3 var(--fx-font); color: var(--fx-muted); text-transform: uppercase; letter-spacing: .08em; }
+.dj-optional-intro p { margin: 0; color: var(--fx-muted); font-size: 13px; max-width: 72ch; }
+.dj-optional-case { border: 1px solid var(--fx-line); border-radius: var(--fx-radius); background: var(--fx-white); padding: 12px 14px; display: grid; gap: 10px; }
+.dj-optional-case-head { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: flex-start; }
+.dj-optional-case-head > div { min-width: 0; }
+.dj-optional-case h4 { margin: 0; font: 600 14px/1.35 var(--fx-font); color: var(--fx-ink); overflow-wrap: anywhere; }
+.dj-optional-case p { margin: 2px 0 0; color: var(--fx-text); font-size: 13px; overflow-wrap: anywhere; }
+.dj-optional-case small { display: block; margin-top: 4px; color: var(--fx-muted); font-size: 12px; }
+.dj-optional-case .dj-muted { margin: 0; }
+.dj-optional-add { border: 1px dashed var(--fx-line); border-radius: var(--fx-radius); background: var(--fx-surface); padding: 12px 14px; }
+.dj-optional-add h4 { margin: 0 0 8px; font: 600 14px/1.35 var(--fx-font); color: var(--fx-navy); }
+.dj-optional-add .field { margin: 0; }
+.dj-optional-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+
+/* Corbeille : suppression définitive (action destructrice signalée sans nouveau composant). */
+.trash-table .trash-purge { color: var(--fx-danger); }
+.modal .primary.danger { background: var(--fx-danger); border-color: var(--fx-danger); }
+.modal .primary.danger:disabled { opacity: .55; cursor: not-allowed; }
+.trash-clearance { border: 1px dashed var(--fx-line); border-radius: var(--fx-radius); padding: 12px 14px; margin: 10px 0; background: var(--fx-surface); }

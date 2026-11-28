@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = data_dir(ROOT)
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DATABASE_URL, engine_config, PG_SCHEMA = database_configuration(ROOT, DATA_DIR)
+IS_POSTGRES = PG_SCHEMA is not None
+IS_SQLITE = not IS_POSTGRES
 engine = create_engine(DATABASE_URL, pool_pre_ping=True, **engine_config)
 if PG_SCHEMA:
     install_postgresql_search_path(engine, PG_SCHEMA)
@@ -33,6 +35,16 @@ if DATABASE_URL.startswith("sqlite") and ":memory:" not in DATABASE_URL:
         # brute de framat.db (sauvegarde manuelle, Windows) pourrait omettre les écritures récentes.
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA busy_timeout=15000")
+        # Plusieurs processus serveur : le journal WAL laisse lire pendant une écriture. Option de
+        # production (FRAMATEX_SQLITE_WAL=1) : les sauvegardes doivent alors passer par
+        # scripts/backup_framatex.py (API de sauvegarde SQLite), jamais par une copie brute du fichier.
+        # Intégrité référentielle appliquée par SQLite (désactivée par défaut historiquement) : option à
+        # valider en préproduction avant activation (voir docs/ENTERPRISE_READINESS_AUDIT.md).
+        if os.getenv("FRAMATEX_SQLITE_FOREIGN_KEYS") == "1":
+            cursor.execute("PRAGMA foreign_keys=ON")
+        if os.getenv("FRAMATEX_SQLITE_WAL") == "1":
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA synchronous=NORMAL")
         cursor.close()
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
@@ -134,6 +146,8 @@ def get_current_user(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(401, "Connexion nécessaire")
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=["HS256"])
+        if payload.get("typ") == "client":            # jeton de l'espace Client : jamais valable ici
+            raise HTTPException(401, "Session expirée ou invalide")
         session_id = payload.get("jti")
         if not isinstance(session_id, str) or len(session_id) != 32:
             raise HTTPException(401, "Session précédente expirée : veuillez vous reconnecter")

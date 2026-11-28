@@ -4,20 +4,20 @@ from sqlalchemy import text
 from app.main import app
 from app.core import SessionLocal, hash_password, engine, PG_SCHEMA
 from app.models import User, Role
-from app.migrate import migrate, REVISIONS
+from app.migrate import migrate, postgresql_heads
 from app.document_search import search_content
 
 assert PG_SCHEMA == 'framatex_bilal_ci', 'Never run this smoke test against production'
 migrate()
 migrate()
 with SessionLocal() as db:
-    assert db.scalar(text('SELECT count(*) FROM schema_migrations')) == len(REVISIONS)
+    assert postgresql_heads() == ("0021", "0021")
     role = Role(name='Administrateur')
     user = User(name='CI Admin', email='ci@example.test', password_hash=hash_password('Synthetic-Test-Password-42'))
     user.roles.append(role)
     db.add(user)
     db.commit()
-    db.execute(text("""INSERT INTO document_content_fts(version_id, content, title, "references")
+    db.execute(text("""INSERT INTO document_search_index(version_id, content, title, "references")
         VALUES ('synthetic', 'controle textile', 'test', 'ORLI')"""))
     assert 'synthetic' in search_content(db, 'controle textile')
     db.rollback()

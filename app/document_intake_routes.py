@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from .active_documents import active_versions, current_version
 from .core import get_current_user, get_db
 from .document_intake import ALIASES, identification_status, normalized, read_safely
 from .document_intake_models import DocumentIdentification, PendingDocumentUpload
@@ -35,6 +36,7 @@ class PublishUpload(BaseModel):
     relationship_action: str | None = None
     relationship_candidate_version_id: str | None = None
     relationship_reason: str = Field(default='', max_length=1800)
+    optional_case_id: str | None = None
 
 
 class VerifyType(BaseModel):
@@ -75,6 +77,9 @@ async def stage_document(launch_id: str, folder: str = Form(...), file: UploadFi
                          user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     destination(db, user, launch_id, folder)
     clean_expired(db)
+    # Connexion rendue au pool pendant le transfert et l'analyse (plusieurs secondes avec l'OCR) :
+    # sinon une vingtaine de dépôts simultanés épuisent le pool et bloquent toutes les requêtes.
+    db.commit()
     original, disk_name, size, sha, mime = await store_upload(file)
     try:
         analysis = await run_in_threadpool(read_safely, STORAGE / disk_name, original)
@@ -138,6 +143,12 @@ def publish_document(launch_id: str, upload_id: str, payload: PublishUpload,
     destination(db, user, launch_id, staged.folder)
     entity = destination(db, user, launch_id, payload.folder)
     title, doc_type = payload.title.strip(), payload.doc_type.strip()
+    from .optional_documents import OPTIONAL_TYPE, attach
+    case = attach(db, user, launch_id, payload.folder, payload.optional_case_id)
+    if case:
+        if payload.rule_id:
+            raise HTTPException(422, 'Une pièce complémentaire ne remplace pas une exigence standard')
+        doc_type = OPTIONAL_TYPE                    # jamais une exigence standard sans reclassement explicite
     if not title or not doc_type:
         raise HTTPException(422, 'Titre et type documentaire obligatoires')
     if payload.rule_id:
@@ -160,7 +171,9 @@ def publish_document(launch_id: str, upload_id: str, payload: PublishUpload,
     if payload.relationship_action == 'new_version':
         chosen_document_id = selected['candidate_document_id']
     elif payload.relationship_action in {'new_document', 'keep_duplicate'}:
-        chosen_document_id = None
+        # Ne pas rattacher au document proposé : nouvelle version du document explicitement
+        # choisi (« Déposer une nouvelle version »), sinon nouveau document.
+        chosen_document_id = payload.document_id
     document = db.get(Document, chosen_document_id) if chosen_document_id else None
     if chosen_document_id and (not document or document.folder_id != entity.id or document.doc_type != doc_type):
         raise HTTPException(404, 'Document introuvable pour ce type et ce sous-dossier')
@@ -175,7 +188,8 @@ def publish_document(launch_id: str, upload_id: str, payload: PublishUpload,
     justification = payload.justification.strip()
     # The explicit confirmation checkbox, not a free-text motive, records the
     # human classification decision. A reason remains optional in the audit.
-    confirmed = payload.confirm_type and status in {'to_verify', 'incompatible'}
+    # Le choix d'une case complémentaire est une décision humaine de classement.
+    confirmed = (payload.confirm_type or bool(case)) and status in {'to_verify', 'incompatible'}
     identified = {'analysis': analysis, 'status': 'confirmed' if confirmed else status,
                   'justification': justification or None, 'reviewed_by': user.id if confirmed else None}
     stored = (staged.original_name, staged.disk_name, staged.size, staged.sha256, staged.content_type)
@@ -183,6 +197,10 @@ def publish_document(launch_id: str, upload_id: str, payload: PublishUpload,
     try:
         result = (persist_version(db, user, stored, document, payload.comment, identified) if document else
                   persist_document(db, user, stored, entity, title, doc_type, payload.comment, identified))
+        if case and not document:
+            db.get(Document, result['id']).optional_case_id = case.id
+            result['optional_case_id'] = case.id
+            audit(db, user, 'optional_case.attach', 'document', result['id'], {'case': case.id, 'title': case.title})
         if payload.relationship_action:
             latest_id = result['latest']['id']
             evidence = selected['evidence_signature'] if selected else staged.sha256
@@ -213,7 +231,7 @@ def verify_type(version_id: str, payload: VerifyType, user: User = Depends(get_c
     must(user, 'launch.read')
     must(user, 'document.read', document.folder.slug)
     must(user, 'quality.review', document.folder.slug)
-    if version.number != max(v.number for v in document.versions):
+    if version is not current_version(document):
         raise HTTPException(409, 'Vérifiez la version courante du document')
     item = db.get(DocumentIdentification, version_id)
     if not item or item.status not in {'to_verify', 'incompatible'}:

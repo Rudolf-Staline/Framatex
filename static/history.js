@@ -77,8 +77,9 @@ operationsAudit = async function() {
     const report = await api('/api/workspace/activity?' + params);
     if (mine !== seq) return;
     const box = app.querySelector('#ops-audit-results');
-    box.innerHTML = `<p class="ops-muted">${report.total} opération(s) · ${offset + 1}–${offset + report.items.length}</p>${histRows(report.items)}
-      <div class="hist-pager">${offset ? '<button type="button" class="secondary tiny" data-hist-prev>Précédentes</button>' : ''}${offset + report.items.length < report.total ? '<button type="button" class="secondary tiny" data-hist-next>Suivantes</button>' : ''}</div>`;
+    const more = report.has_more ?? (offset + report.items.length < report.total);
+    box.innerHTML = `<p class="ops-muted">${report.total ?? `${offset + report.items.length}${more ? '+' : ''}`} opération(s) · ${report.items.length ? `${offset + 1}–${offset + report.items.length}` : '0'}</p>${histRows(report.items)}
+      <div class="hist-pager">${offset ? '<button type="button" class="secondary tiny" data-hist-prev>Précédentes</button>' : ''}${more ? '<button type="button" class="secondary tiny" data-hist-next>Suivantes</button>' : ''}</div>`;
     box.querySelector('[data-hist-prev]')?.addEventListener('click', () => { offset = Math.max(0, offset - 50); draw().catch(showErr); });
     box.querySelector('[data-hist-next]')?.addEventListener('click', () => { offset += 50; draw().catch(showErr); });
   };
@@ -112,4 +113,7 @@ Object.assign(OPS_AUDIT_LABELS, Object.fromEntries(Object.entries({
   'intake.classification.confirm': 'Classement confirmé', 'intake.classification.publish': 'Classement publié', 'value.record': 'Valeur extraite confirmée',
   'completeness.validate': 'Validation de pièce', 'document.relationship.decide': 'Décision de rapprochement', 'document.duplicate.review': 'Doublon examiné',
   'client.shared_document.published': 'Partage avec le client', 'client.shared_document.revoked': 'Retrait du partage client',
+  'optional_case.create': 'Case complémentaire créée', 'optional_case.update': 'Case complémentaire modifiée',
+  'optional_case.delete': 'Case complémentaire supprimée', 'optional_case.restore': 'Case complémentaire restaurée',
+  'optional_case.attach': 'Document complémentaire déposé',
 }).filter(([key]) => !OPS_AUDIT_LABELS[key])));

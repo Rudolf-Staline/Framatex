@@ -12,6 +12,7 @@ from collections import defaultdict
 
 from sqlalchemy import select
 
+from .active_documents import current_version
 from .completeness_models import DuplicateReview
 from .models import User
 
@@ -19,13 +20,19 @@ from .models import User
 def duplicate_groups(db, user, launch):
     from .main import permitted
     by_digest = defaultdict(list)
+    from sqlalchemy.orm import selectinload
+    from .models import Document
+    documents = defaultdict(list)
+    for document in db.scalars(select(Document).options(selectinload(Document.versions)).where(
+            Document.folder_id.in_([f.id for f in launch.folders]), Document.deleted_at.is_(None))):
+        documents[document.folder_id].append(document)
     for folder in launch.folders:
         if not (permitted(user, "document.read", folder.slug)
                 and permitted(user, "controls.read", folder.slug)):
             continue
-        for document in folder.documents:
-            if document.versions:
-                current = max(document.versions, key=lambda v: v.number)
+        for document in documents.get(folder.id, []):
+            current = current_version(document)      # documents et versions supprimés exclus
+            if current is not None:
                 by_digest[current.sha256].append((folder.slug, document, current))
     reviews = {}
     for review in db.scalars(select(DuplicateReview).where(DuplicateReview.launch_id == launch.id)

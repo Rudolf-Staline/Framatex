@@ -24,6 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, object_session
 
 from . import blob_backend
+from .active_documents import active_versions, current_version
 from .core import Base, COOKIE, DATA_DIR, ROOT, engine, get_current_user, get_db, hash_password, check_password, make_token, login_limit_key, login_attempt_allowed, record_login_failure, clear_login_failures, utcnow
 from .models import AuditEvent, Document, DocumentVersion, Folder, Launch, LaunchMember, Role, RolePermission, User
 from .completeness_models import CompletenessProfile, RequirementRule, LaunchCompleteness, RequirementValidation, RequirementException
@@ -59,14 +60,41 @@ async def lifespan(app: FastAPI):
     from .migrate import migrate
     limits_mib()
     blob_backend.validate_configuration()
-    migrate()
+    from .core import IS_POSTGRES, engine as _engine
+    # Contre-pression : pas plus de traitements simultanés (fils de travail) que de connexions à la base
+    # par processus. Au-delà, une requête attend son tour au lieu d'échouer sur un pool épuisé.
+    import anyio.to_thread
+    pool_capacity = _engine.pool.size() + _engine.pool._max_overflow if hasattr(_engine.pool, "_max_overflow") else 40
+    threads = int(os.getenv("FRAMATEX_WORKER_THREADS", str(min(40, pool_capacity))))
+    anyio.to_thread.current_default_thread_limiter().total_tokens = max(4, threads)
+    if IS_POSTGRES and os.getenv("FRAMATEX_AUTO_MIGRATE", "1" if os.getenv("VERCEL") else "0") != "1":
+        # PostgreSQL : migrations exécutées de façon contrôlée (python -m app.db upgrade), jamais par
+        # chaque processus serveur ; démarrage refusé si le schéma n'est pas à jour.
+        from .migrate import postgresql_heads
+        current, head = postgresql_heads()
+        if current != head:
+            raise RuntimeError(f"Schéma PostgreSQL à la révision {current or 'aucune'} au lieu de {head} : "
+                               "exécutez « python -m app.db upgrade » avant de démarrer le serveur.")
+    else:
+        migrate()
     from .core import SessionLocal
     from .document_intake_routes import clean_expired
     with SessionLocal() as db:
         clean_expired(db)
+    # Reprise des effacements de fichiers interrompus (suppression définitive validée en base).
+    from .document_purge import process_purge_queue
+    process_purge_queue()
+    from .idempotency import purge_expired
+    with SessionLocal() as db:
+        purge_expired(db)
     yield
 
-app = FastAPI(title="Framatex · Dossier jaune", version="0.17.0", lifespan=lifespan)
+# Profil de production (FRAMATEX_ENV=production) : documentation d'API non publiée, sauf demande explicite.
+PRODUCTION = os.getenv("FRAMATEX_ENV", "").lower() == "production"
+API_DOCS = os.getenv("FRAMATEX_API_DOCS", "0" if PRODUCTION else "1") == "1"
+app = FastAPI(title="Framatex · Dossier jaune", version="0.17.0", lifespan=lifespan,
+              docs_url="/docs" if API_DOCS else None, redoc_url="/redoc" if API_DOCS else None,
+              openapi_url="/openapi.json" if API_DOCS else None)
 app.add_middleware(InternalUploadBodyLimit)
 
 # Sous Windows, mimetypes lit le registre, qui déclare souvent .js (parfois .css)
@@ -116,6 +144,8 @@ async def request_header_guard(request: Request, call_next):
 @app.middleware("http")
 async def response_security_headers(request: Request, call_next):
     response = await call_next(request)
+    if os.getenv("FRAMATEX_COOKIE_SECURE") == "1":      # servi en HTTPS (proxy) : HSTS
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "same-origin")
@@ -171,7 +201,8 @@ def version_out(v: DocumentVersion):
 
 def doc_out(d: Document):
     versions = sorted((v for v in d.versions if v.deleted_at is None), key=lambda v: v.number)
-    return {"id": d.id, "title": d.title, "doc_type": d.doc_type, "folder": d.folder.slug, "created_at": d.created_at.isoformat(), "versions": [version_out(v) for v in versions], "latest": version_out(versions[-1]) if versions else None}
+    outs = [version_out(v) for v in versions]          # « latest » = même entrée que dans « versions » (droits compris)
+    return {"id": d.id, "title": d.title, "doc_type": d.doc_type, "folder": d.folder.slug, "created_at": d.created_at.isoformat(), "versions": outs, "latest": outs[-1] if outs else None, "optional_case_id": d.optional_case_id}
 
 
 class LoginPayload(BaseModel):
@@ -339,6 +370,8 @@ def launch_detail(launch_id: str, user: User = Depends(get_current_user), db: Se
     l = get_launch(db, launch_id)
     from .access_control import ACCESS_LEVEL_LABELS, ACTION_KEYS, access_level
     folders = []
+    from .optional_documents import folder_cases
+    cases = folder_cases(db, user, l.id)
     for slug, label in FOLDERS:
         folder = next((f for f in l.folders if f.slug == slug), None)
         docs = [] if not folder or not permitted(user, "document.read", slug) else [
@@ -360,7 +393,7 @@ def launch_detail(launch_id: str, user: User = Depends(get_current_user), db: Se
                         "can_value": permitted(user, "value.write", slug), "can_quality": permitted(user, "quality.review", slug),
                         "can_review": permitted(user, "document.review", slug), "access_level": level,
                         "access_label": ACCESS_LEVEL_LABELS[level],
-                        "documents": docs})
+                        "documents": docs, "optional_cases": cases.get(slug, []) if permitted(user, "document.read", slug) else []})
     return {**launch_out(l), "folders": folders, "can_update": permitted(user, "launch.update"), "can_manage_access": is_admin(user)}
 
 @app.patch("/api/launches/{launch_id}")
@@ -459,7 +492,7 @@ async def store_upload(file: UploadFile):
 
 
 @app.post("/api/launches/{launch_id}/documents", status_code=201)
-async def upload_document(launch_id: str, folder: str = Form(...), title: str = Form(...), doc_type: str = Form("Autre"), comment: str = Form("", max_length=2000), file: UploadFile = File(...), user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+async def upload_document(launch_id: str, folder: str = Form(...), title: str = Form(...), doc_type: str = Form("Autre"), comment: str = Form("", max_length=2000), file: UploadFile = File(...), optional_case_id: str | None = Form(None), user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     must(user, "launch.read")
     if folder not in SLUGS:
         raise HTTPException(422, "Sous-dossier invalide")
@@ -468,8 +501,17 @@ async def upload_document(launch_id: str, folder: str = Form(...), title: str = 
     entity = next((f for f in launch.folders if f.slug == folder), None)
     if entity is None or not title.strip() or len(title) > 220 or len(doc_type) > 100:
         raise HTTPException(422, "Métadonnées invalides")
+    from .optional_documents import OPTIONAL_TYPE, attach
+    case = attach(db, user, launch_id, folder, optional_case_id)
+    db.commit()                         # aucune connexion retenue pendant le transfert du fichier
     stored = await store_upload(file)
-    return await save_direct_upload(db, user, stored, entity, title, doc_type, comment)
+    result = await save_direct_upload(db, user, stored, entity, title, OPTIONAL_TYPE if case else doc_type, comment)
+    if case:
+        db.get(Document, result["id"]).optional_case_id = case.id
+        audit(db, user, "optional_case.attach", "document", result["id"], {"case": case.id, "title": case.title})
+        db.commit()
+        result["optional_case_id"] = case.id
+    return result
 
 
 def persist_document(db, user, stored, entity, title, doc_type, comment, identification=None):
@@ -481,16 +523,18 @@ def persist_document(db, user, stored, entity, title, doc_type, comment, identif
     result = persist_version(db, user, stored, doc, comment, identification)
     from .internal_uploads import duplicates
     matches = duplicates(db, user, launch.id, entity.slug, sha, exclude_id=doc.id)
+    history = duplicates(db, user, launch.id, entity.slug, sha, exclude_id=doc.id, historical=True)
     audit(db, user, "document.upload", "document", doc.id,
           {"launch": launch.id, "folder": entity.slug, "sha256": sha, "duplicate_count": len(matches)})
-    return {**result, "duplicates": matches}
+    return {**result, "duplicates": matches, "historical_matches": history}
 
 
 async def save_direct_upload(db, user, stored, entity, title, doc_type, comment, document=None):
     from .document_intake import assess_direct
     try:
-        previous = max(document.versions, key=lambda item: item.number, default=None) if document else None
+        previous = current_version(document) if document else None
         strict = bool(previous and db.get(DocumentIdentification, previous.id))
+        db.commit()                     # connexion rendue au pool pendant l'analyse (aucune écriture en cours)
         identification = await run_in_threadpool(assess_direct, STORAGE / stored[1], stored[0], entity.slug, doc_type, strict)
         result = (persist_version(db, user, stored, document, comment, identification) if document else
                   persist_document(db, user, stored, entity, title, doc_type, comment, identification))
@@ -507,13 +551,14 @@ async def save_direct_upload(db, user, stored, entity, title, doc_type, comment,
 async def new_version(doc_id: str, file: UploadFile = File(...), comment: str = Form("", max_length=2000), user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     d = get_doc(db, doc_id)
     must(user, "document.version", d.folder.slug)
+    db.commit()                         # aucune connexion retenue pendant le transfert du fichier
     stored = await store_upload(file)
     return await save_direct_upload(db, user, stored, d.folder, d.title, d.doc_type, comment, d)
 
 
 def persist_version(db, user, stored, doc, comment, identification=None):
     original, disk_name, size, sha, mime = stored
-    if any(v.sha256 == sha for v in doc.versions):
+    if any(v.sha256 == sha for v in active_versions(doc)):       # une version supprimée ne bloque pas un nouveau dépôt
         raise HTTPException(409, "Ce fichier est déjà conservé dans les versions de ce document")
     number = max((v.number for v in doc.versions), default=0) + 1
     version = DocumentVersion(number=number, original_name=original, disk_name=disk_name, size=size,
@@ -793,9 +838,9 @@ def validate_requirement(launch_id: str, rule_id: str, payload: ValidationPayloa
     doc = get_doc(db, payload.document_id)
     if doc.folder.launch_id != launch.id or doc.folder.slug != rule.folder_slug or doc.doc_type != rule.document_type:
         raise HTTPException(422, "Document non conforme au type et au lancement de la règle")
-    if not doc.versions:
+    version = current_version(doc)
+    if version is None:
         raise HTTPException(422, "Document sans version")
-    version = max(doc.versions, key=lambda v: v.number)
     identification = db.get(DocumentIdentification, version.id)
     if identification and identification.status not in {'matched', 'confirmed'}:
         raise HTTPException(409, 'Vérifiez le type documentaire avant la validation métier')
@@ -891,6 +936,9 @@ app.include_router(material_router)
 from .approval_routes import router as approval_router
 app.include_router(approval_router)
 
+from .notification_routes import router as notification_router
+app.include_router(notification_router)
+
 # 0.14 — Publications client et demandes fournisseurs simulées (accès uniquement interne).
 from .sharing_routes import router as sharing_router
 app.include_router(sharing_router)
@@ -940,3 +988,23 @@ app.include_router(document_preview_router)
 # First installation only; disabled unless explicitly configured.
 from .setup_routes import router as setup_router
 app.include_router(setup_router)
+# Documents complémentaires facultatifs (0017_optional_documents).
+from .optional_documents import router as optional_documents_router
+app.include_router(optional_documents_router)
+
+# Suppression définitive depuis la corbeille (administrateur, 0018_document_purge).
+from .document_purge import router as document_purge_router
+app.include_router(document_purge_router)
+
+# Supervision technique : identifiant de requête, journal d'accès JSON, santé « prêt », métriques.
+# Ajouté en dernier : enveloppe toutes les autres couches (durée et statut réels, erreurs comprises).
+import logging as _logging
+from .observability import request_observability, router as observability_router
+app.include_router(observability_router)
+app.middleware("http")(request_observability)
+if os.getenv("FRAMATEX_ACCESS_LOG", "1") == "1" and not _logging.getLogger("framatex.access").handlers:
+    _handler = _logging.StreamHandler()
+    _handler.setFormatter(_logging.Formatter("%(message)s"))
+    _logging.getLogger("framatex.access").addHandler(_handler)
+    _logging.getLogger("framatex.access").setLevel(_logging.INFO)
+    _logging.getLogger("framatex.access").propagate = False
