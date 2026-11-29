@@ -1,6 +1,7 @@
 """Authenticated, source-backed Framatex Assist conversation endpoint."""
 from __future__ import annotations
 
+import os
 import re
 
 from collections import OrderedDict
@@ -14,9 +15,11 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from . import assistant_gemini
+from . import assistant_gemini, document_embeddings
 from .business_chat_queries import execute_order_query
-from .assistant_service import Conversation, _COLLECTIVE_PROBLEMS, fold, partner_directory, retrieve
+from .assistant_service import (
+    Conversation, _ALL, _COLLECTIVE_PROBLEMS, _COMPARE, document_terms, fold, partner_directory, retrieve,
+)
 from .core import COOKIE, SECRET_KEY, get_current_user, get_db
 from .models import User
 from .workspace_routes import GuideRequest, guide
@@ -98,7 +101,16 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
     else:
         if not collective_history and intent and intent.action == "business_question" and intent.question and len(intent.question.strip()) >= 2:
             question = intent.question.strip()
-        result = retrieve(db, user, question, payload.launch_id, context, include_procedures=not business_only)
+        semantic = None
+        service = document_embeddings.configured() if business_only else None
+        if service and (terms := document_terms([fold(question)], set())):
+            db.commit()
+            try:
+                semantic = (service.model, service.embed([" ".join(terms)])[0])
+            except document_embeddings.EmbeddingUnavailable:
+                pass
+        result = retrieve(db, user, question, payload.launch_id, context, include_procedures=not business_only,
+                          semantic=semantic)
         if question != payload.question and (not result.sections or result.clarification):
             result = retrieve(db, user, payload.question, payload.launch_id, context,
                               include_procedures=not business_only)
@@ -136,7 +148,10 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
     rank = {}
     source = "Données Framatex"
     mode = "local"
-    if candidates and not business_only and assistant_gemini.enabled() and allow_generation(user_id):
+    complex_question = _ALL.search(fold(payload.question)) or _COMPARE.search(fold(payload.question))
+    rank_with_gemini = not business_only or (interpreted and complex_question
+                                             and os.getenv("FRAMATEX_BUSINESS_GEMINI_RANKING") == "1")
+    if candidates and rank_with_gemini and assistant_gemini.enabled() and allow_generation(user_id):
         db.close()
         try:
             response = assistant_gemini.answer(payload.question, candidates)

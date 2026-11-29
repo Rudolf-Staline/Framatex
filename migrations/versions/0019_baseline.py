@@ -22,7 +22,7 @@ def upgrade():
         # Adopt the isolated Vercel schema created before Alembic.
         Base.metadata.create_all(connection, tables=[
             table for table in Base.metadata.sorted_tables
-            if table.name not in {"unified_notifications", "documents"}
+            if table.name not in {"unified_notifications", "documents", "document_index_jobs", "document_passages"}
         ])
         columns = {column["name"] for column in sa.inspect(connection).get_columns("documents", schema=PG_SCHEMA)}
         if "optional_case_id" not in columns:

@@ -83,7 +83,8 @@ function bindGuideNavigation(bubble,response){
     bmBindNotes(overlay,()=>Promise.resolve());
    }else if(target.launch_id&&(source||target.destination==='detail')){
     await openLaunch(target.launch_id,target.folder||state.folder);
-    if(source?.document_id)openVersions(source.document_id);
+    if(source?.version_id)await operationsDocument(source.document_id,source.version_id,source.location);
+    else if(source?.document_id)openVersions(source.document_id);
     else focusWorkspaceArea(target.area);
    }else if(target.destination)await navigate(target.destination);
   }catch(err){showErr(err)}});

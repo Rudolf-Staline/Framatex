@@ -1,4 +1,5 @@
 import json
+from collections import OrderedDict
 from secrets import token_urlsafe
 
 import httpx
@@ -6,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app import assistant_gemini
+from app import assistant_gemini, assistant_routes
 from app.access_models import CollaboratorProfile, LaunchAssignment
 from app.client_models import ClientAccount
 from app.core import SessionLocal, hash_password
@@ -19,6 +20,11 @@ from conftest import reset_database
 
 HEADERS = {"X-Framatex-Request": "1"}
 PASSWORD = token_urlsafe(24)
+
+
+@pytest.fixture(autouse=True)
+def isolated_rate_limit(monkeypatch):
+    monkeypatch.setattr(assistant_routes, "_limits", OrderedDict())
 
 
 @pytest.fixture(scope="module")
@@ -346,3 +352,81 @@ def test_business_chat_interprets_before_searching_partner_directory(demo, monke
         assert questions[0][0] == "Avec qui on se fournit déjà ?"
         assert result["interpretation"] == "gemini"
         assert result["sections"][0]["title"] == "Partenaires"
+
+
+def test_select_second_order_from_displayed_list(demo, monkeypatch):
+    monkeypatch.setattr(assistant_gemini, "enabled", lambda: False)
+    with TestClient(app) as client:
+        login(client, "admin")
+        listing = ask(client, "Liste les commandes consultables").json()
+        selected = ask(client, "Quel est le statut de la deuxième ?", conversation=listing["conversation"]).json()
+        assert selected["context_launch_id"] == listing["citations"][1]["launch_id"]
+        assert {item["launch_id"] for item in selected["citations"]} == {selected["context_launch_id"]}
+
+
+def test_document_chat_indexes_published_versions_and_respects_permissions(demo, monkeypatch):
+    import pymupdf
+    from sqlalchemy import text
+    from app.document_index_models import DocumentIndexJob, DocumentPassage
+    from app.document_index_worker import claim, process
+
+    monkeypatch.setattr(assistant_gemini, "enabled", lambda: False)
+    monkeypatch.delenv("FRAMATEX_DOCUMENT_EMBEDDINGS_URL", raising=False)
+
+    def pdf_upload(word):
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text((60, 70), "Page de couverture du rapport logistique.")
+            pdf.new_page().insert_text((60, 70), f"Compte rendu du controle de fabrication {word}.")
+            return "rapport.pdf", pdf.tobytes(), "application/pdf"
+
+    def ask_business(client, word):
+        response = client.post("/api/assistant/chat?business_only=true", headers=HEADERS,
+                               json={"question": f"Retrouve le document {word}", "launch_id": demo["B"]})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    with TestClient(app) as client:
+        login(client, "admin")
+        def upload(folder, word):
+            response = client.post(f"/api/launches/{demo['B']}/documents", headers=HEADERS,
+                                   data={"folder": folder, "title": "Rapport logistique", "doc_type": "Autre"},
+                                   files={"file": pdf_upload(word)})
+            assert response.status_code == 201, response.text
+            return response.json()
+
+        rose = upload("rose", "Quarzancien")
+        hidden = upload("vert", "Quarzsecret")
+        response = client.post(f"/api/documents/{rose['id']}/versions", headers=HEADERS,
+                               files={"file": pdf_upload("Quarzactuel")})
+        assert response.status_code == 201, response.text
+        latest = response.json()["latest"]["id"]
+        assert not ask_business(client, "Quarzactuel")["citations"]
+        while job := claim():
+            process(job, "tesseract", None)
+        with SessionLocal() as db:
+            assert db.get(DocumentIndexJob, latest).status == "indexed"
+
+        login(client, "reader")
+        result = ask_business(client, "Quarzactuel")
+        assert len(result["citations"]) == 1 and "Quarzactuel" in result["answer"]
+        assert result["citations"][0]["version_id"] == latest
+        assert result["citations"][0]["location"] == {"page": 2, "method": "pdf_text"}
+        assert not ask_business(client, "Quarzancien")["citations"]
+        assert not ask_business(client, "Quarzsecret")["citations"]
+        previous = ask_business(client, "historique Quarzancien")
+        assert previous["citations"][0]["version_id"] == rose["latest"]["id"]
+        response = client.get(f"/api/document-versions/{latest}/intake")
+        assert response.status_code == 200
+        assert response.json()["indexing_status"] == "indexed"
+
+    with SessionLocal.begin() as db:
+        available = db.scalar(text("SELECT EXISTS (SELECT FROM pg_available_extensions WHERE name = 'vector')"))
+        if available:
+            db.execute(text("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public"))
+            for version in (latest, rose["latest"]["id"], hidden["latest"]["id"]):
+                db.add(DocumentPassage(version_id=version, position=50, content="Emballage et conditionnement",
+                                        location={"page": 2}, embedding=[0.6, 0.8], embedding_model="test"))
+            db.flush()
+            visible_folder = db.scalar(select(Folder.id).where(Folder.launch_id == demo["B"], Folder.slug == "rose"))
+            results = search_visible_versions(db, [visible_folder], ["packaging"], semantic=("test", [0.6, 0.8]))
+            assert [(row["version_id"], row["excerpt"]) for row in results] == [(latest, "Emballage et conditionnement")]

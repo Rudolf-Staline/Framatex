@@ -14,7 +14,7 @@ ANALYZERS = BoundedSemaphore(max(1, int(os.getenv('FRAMATEX_ANALYSIS_CONCURRENCY
 ALIASES = {'dossier technique': 'Dossier technique client', 'declaration douaniere': 'Pièce douanière'}
 
 
-def read_safely(path, filename, *, allow_ocr=True):
+def read_safely(path, filename, *, allow_ocr=True, ocr_backend=None):
     def unavailable(method, message):
         return {'filename': filename, 'method': method, 'warnings': [message], 'text_excerpt': '',
                 'extracted_text': '', 'sources': [], 'limitations': [{'code': method, 'message': message}],
@@ -27,9 +27,17 @@ def read_safely(path, filename, *, allow_ocr=True):
     if not ANALYZERS.acquire(timeout=5):
         return unavailable('busy', 'Analyse occupée. Réessayez depuis la version ou vérifiez manuellement.')
     try:
+        env = None
+        timeout = LIMITS.document_timeout if allow_ocr else min(15, LIMITS.document_timeout)
+        if ocr_backend:
+            env = {**os.environ, 'FRAMATEX_OCR_BACKEND': ocr_backend}
+            if ocr_backend == 'paddle':
+                timeout = int(os.getenv('FRAMATEX_PADDLE_TIMEOUT_SECONDS', '180'))
+                env['FRAMATEX_ANALYSIS_TIMEOUT_SECONDS'] = str(timeout)
+                env['FRAMATEX_ANALYSIS_MAX_MEMORY_MIB'] = os.getenv('FRAMATEX_PADDLE_MAX_MEMORY_MIB', '8192')
         result = subprocess.run([sys.executable, '-m', 'app.document_intake', str(path.resolve()), filename,
                                  'ocr' if allow_ocr else 'text'], cwd=Path(__file__).resolve().parents[1],
-                                capture_output=True, timeout=LIMITS.document_timeout if allow_ocr else min(15, LIMITS.document_timeout), check=True)
+                                capture_output=True, timeout=timeout, check=True, env=env)
         return json.loads(result.stdout)
     except subprocess.TimeoutExpired:
         return unavailable('analysis_timeout', 'Analyse interrompue après le délai de sécurité. Vérification manuelle requise.')
@@ -54,6 +62,10 @@ def identification_status(analysis, folder, doc_type):
     return 'incompatible'
 
 
+def deferred_ocr():
+    return os.getenv('FRAMATEX_DOCUMENT_OCR_DEFERRED') == '1'
+
+
 def assess_direct(path, filename, folder, doc_type, strict=False):
     from .standard_profile import STANDARD_RULES
     if not strict and (folder, doc_type) not in {(rule[0], rule[2]) for rule in STANDARD_RULES}:
@@ -63,7 +75,7 @@ def assess_direct(path, filename, folder, doc_type, strict=False):
     # require verification when the reader cannot establish their type.
     if not strict and Path(filename).suffix.lower() in {'.png', '.jpg', '.jpeg'}:
         return None
-    analysis = read_safely(path, filename, allow_ocr=strict)
+    analysis = read_safely(path, filename, allow_ocr=strict and not deferred_ocr())
     status = identification_status(analysis, folder, doc_type)
     return {'status': status, 'analysis': analysis} if strict or status in {'matched', 'incompatible'} else None
 

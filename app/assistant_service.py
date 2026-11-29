@@ -12,13 +12,14 @@ from .access import must_access
 from .access_control import can
 from .approval_models import ApprovalRun, ApprovalStage
 from .completeness import evaluate
+from .document_passages import describe_location
 from .document_search import search_visible_versions
 from .internal_models import BusinessPartner, LaunchOperations, PartnerAlias
 from .internal_service import visible_launches
 from .models import Document, DocumentVersion, Folder
 
 _REFERENCE = re.compile(r"\b[a-z0-9]+(?:[-_/][a-z0-9]+)+\b|\b[a-z]+\d{3,}\b")
-_DOCUMENT_WORDS = re.compile(r"\b(document\w*|piece\w*|facture\w*|version\w*|fiche\w*|bon|pdf|reception|certificat\w*|historique)\b")
+_DOCUMENT_WORDS = re.compile(r"\b(document\w*|piece\w*|facture\w*|version\w*|fiche\w*|bon|pdf|xlsx|docx|excel|scan\w*|reception|certificat\w*|historique)\b")
 _CONTROL_WORDS = re.compile(r"\b(control\w*|manqu\w*|valid\w*|approuv\w*|approbation\w*|complet\w*|bloqu\w*)\b")
 _ORDER_WORDS = re.compile(r"\b(reference|commande\w*|lancement\w*|dossier\w*|statut\w*|etat|phase\w*|avancement|"
                           r"quantit\w*|article\w*|atelier\w*|livr(?:e|ee|es|ees)|date souhaitee)\b")
@@ -60,7 +61,7 @@ _STOP_WORDS = set(
     "liste lister donne donner voir affiche afficher dernier derniers derniere dernieres disponible disponibles "
     "actuel actuelle actuels actuelles concernant veuillez toute tous pouvez vous existe existent fictif fictive "
     "dans lequel laquelle documentaires contient obtenir pourrions explique indique etape manquante present "
-    "presente presents presentes".split()
+    "presente presents presentes montre montrant parle parlent mentionne mentionnent".split()
 )
 _REQUIREMENT_STATUS = {
     "missing": "la pièce « {title} » est manquante",
@@ -85,12 +86,15 @@ class Fact:
     order: dict | None = None
     note_id: str | None = None
     partner_id: str | None = None
+    version_id: str | None = None
+    location: dict | None = None
 
-    def citation(self, identifier: str) -> dict[str, str | None]:
+    def citation(self, identifier: str) -> dict:
         return {"id": identifier, "label": self.label, "launch_id": self.launch_id,
                 "area": self.area, "folder": self.folder, "document_id": self.document_id,
                 "destination": self.destination, **({"note_id": self.note_id} if self.note_id else {}),
-                **({"partner_id": self.partner_id} if self.partner_id else {})}
+                **({"partner_id": self.partner_id} if self.partner_id else {}),
+                **({"version_id": self.version_id, "location": self.location} if self.version_id else {})}
 
 
 @dataclass(frozen=True)
@@ -143,7 +147,7 @@ def partner_directory(db, user, party_type: str, context: Conversation) -> Retri
     return Retrieval([Section("Partenaires", facts, ordered=True, note=note)], context)
 
 
-def retrieve(db, user, question: str, launch_id: str | None, context: Conversation, *, include_procedures: bool = True) -> Retrieval:
+def retrieve(db, user, question: str, launch_id: str | None, context: Conversation, *, include_procedures: bool = True, semantic=None) -> Retrieval:
     phrase = fold(question).replace("’", "'")
     launches = visible_launches(db, user)
     allowed = {row.id: row for row in launches}
@@ -195,8 +199,9 @@ def retrieve(db, user, question: str, launch_id: str | None, context: Conversati
         must_access(db, user, launch_id)
     selected = sorted(named, key=named.get) or ([launch_id] if launch_id else list(context.launches))
     ordinal = re.search(r"\b(?:le|la)\s+(premier|premiere|second|seconde|deuxieme|troisieme)\b", phrase)
-    if ordinal and not (named or compare) and context.launches:
-        selected = list(context.launches)
+    ordinal_scope = context.launches if len(context.launches) > 1 else context.listed_launches or context.launches
+    if ordinal and not (named or compare) and ordinal_scope:
+        selected = list(ordinal_scope)
         position = {"premier": 0, "premiere": 0, "second": 1, "seconde": 1, "deuxieme": 1, "troisieme": 2}[ordinal[1]]
         if position >= len(selected):
             return Retrieval([], context, "Cette position ne correspond à aucune commande de la conversation.")
@@ -272,7 +277,8 @@ def retrieve(db, user, question: str, launch_id: str | None, context: Conversati
     for folder in folders:
         if can(user, "document.read", folder.slug, folder.launch_id):
             readable[folder.launch_id].append(folder)
-    sections = assemble_sections(db, user, focus, scoped, readable, topics, terms, len(focus) > 1, history=history)
+    sections = assemble_sections(db, user, focus, scoped, readable, topics, terms, len(focus) > 1,
+                                 history=history, semantic=semantic)
     if "memory" in topics:
         sections.append(memory_section(db, user, phrase, focus, restrict_to_launches=bool(named)))
     if procedures and include_procedures:
@@ -380,7 +386,7 @@ def document_terms(clauses: list[str], used: set[str]) -> tuple[str, ...]:
                               if word not in _STOP_WORDS))[:8]
 
 
-def assemble_sections(db, user, focus, scoped, readable, topics, terms, compare, *, history=False):
+def assemble_sections(db, user, focus, scoped, readable, topics, terms, compare, *, history=False, semantic=None):
     sections = []
     controlled = {row.id: {f.slug for f in readable[row.id] if can(user, "controls.read", f.slug, row.id)}
                   for row in scoped}
@@ -410,16 +416,23 @@ def assemble_sections(db, user, focus, scoped, readable, topics, terms, compare,
     if "documents" in topics:
         for batch in ([row] for row in focus) if compare else [scoped]:
             folder_ids = [folder.id for row in batch for folder in readable[row.id]]
-            rows = search_visible_versions(db, folder_ids, list(terms), limit=4, history=history)
+            rows = search_visible_versions(db, folder_ids, list(terms), limit=4, history=history, semantic=semantic)
             facts = []
             for row in rows:
                 label = f"{row['title']} · v{row['version']}"
                 if history:
                     label += " (courante)" if row["is_current"] else " (antérieure)"
                 detail = f"{label}, sous-dossier {row['folder']}, commande {row['order_ref'] or 'sans référence'}."
+                location = row["location"] or {}
+                locator = describe_location(location)
+                if locator:
+                    label += f" · {locator}"
+                    detail += f" {locator.capitalize()}."
                 if row["excerpt"]:
-                    detail += f" Extrait indexé : {row['excerpt'][:350]}"
-                facts.append(Fact(label, detail, row["launch_id"], "documents", row["folder"], row["document_id"]))
+                    reading = "Extrait OCR" if location.get("method", "").endswith("_ocr") else "Extrait indexé"
+                    detail += f" {reading} : {row['excerpt']}"
+                facts.append(Fact(label, detail, row["launch_id"], "documents", row["folder"], row["document_id"],
+                                  version_id=row["version_id"], location=location))
             title = _TOPICS["documents"][0]
             if compare:
                 title += f" · {batch[0].order_ref or batch[0].name}"
@@ -427,7 +440,7 @@ def assemble_sections(db, user, focus, scoped, readable, topics, terms, compare,
                 qualification = "" if history else " courantes"
                 note = f"Jusqu’à quatre versions{qualification} correspondantes."
             else:
-                note = "Aucun document correspondant dans les sous-dossiers consultables."
+                note = "Aucun résultat pour ces critères dans les documents consultables et les contenus déjà indexés."
             sections.append(Section(title, facts, note=note))
     if topics & {"anomalies", "priorities"}:
         priority_sections(db, user, focus, scoped, controlled, topics, sections)
