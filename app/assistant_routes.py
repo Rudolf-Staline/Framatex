@@ -35,7 +35,8 @@ def read_context(token: str | None, user_id: str, session_id: str) -> Conversati
         try:
             claims = jwt.decode(token, _context_key, algorithms=["HS256"], audience="framatex-assist")
             if claims.get("user") == user_id and claims.get("session") == session_id:
-                return Conversation(tuple(claims["launches"]), tuple(claims["topics"]), tuple(claims["terms"]))
+                return Conversation(tuple(claims["launches"]), tuple(claims["topics"]), tuple(claims["terms"]),
+                                    tuple(claims.get("listed_launches", ())))
         except (jwt.InvalidTokenError, KeyError, TypeError):
             pass
     return Conversation()
@@ -44,6 +45,7 @@ def read_context(token: str | None, user_id: str, session_id: str) -> Conversati
 def write_context(context: Conversation, user_id: str, session_id: str) -> str:
     return jwt.encode({"aud": "framatex-assist", "user": user_id, "session": session_id,
                        "launches": context.launches, "topics": context.topics, "terms": context.terms,
+                       "listed_launches": context.listed_launches,
                        "exp": datetime.now(timezone.utc) + timedelta(minutes=30)}, _context_key, algorithm="HS256")
 
 

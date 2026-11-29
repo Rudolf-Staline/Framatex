@@ -101,6 +101,7 @@ class Conversation:
     launches: tuple[str, ...] = ()
     topics: tuple[str, ...] = ()
     terms: tuple[str, ...] = ()
+    listed_launches: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -189,6 +190,37 @@ def retrieve(db, user, question: str, launch_id: str | None, context: Conversati
         return Retrieval([], context, "Indiquez au moins deux références de commandes consultables pour les comparer.")
     focus = [allowed[item] for item in selected]
 
+    status_match = re.search(r"\b(en attentes?|a completer|en cours|en validation|cloture(?:e|s|es)?)\b", phrase)
+    status_topics = {"overview"}
+    if status_match and status_match[1] == "en validation" and not re.search(
+        r"\b(pieces?|documents?|approbations?)\b", phrase
+    ):
+        status_topics.add("completeness")
+    if status_match and topics <= status_topics and not procedures and not compare:
+        value = status_match[1]
+        if value.startswith("en attente"):
+            statuses = {"a completer", "en validation", "en attente"}
+            label = "À compléter ou en validation"
+        else:
+            status = "cloture" if value.startswith("cloture") else value
+            statuses = {status}
+            label = value.capitalize()
+        reuse_list = bool(context.listed_launches and not focus and not _ORDER_LIST.search(phrase))
+        scope = focus or launches
+        if reuse_list:
+            scope = [allowed[item] for item in context.listed_launches if item in allowed]
+        matching = [row for row in scope if re.sub(r"^cloture[es]*$", "cloture", fold(row.status)) in statuses]
+        shown = matching[:5]
+        facts = [order_fact(db, row, include_operations=True) for row in shown]
+        count = len(matching)
+        note = f"{count} sur {len(scope)} commandes consultables correspondent. Critère : {label}."
+        if count > len(shown):
+            note += " Les cinq premières sont affichées."
+        # Keep the previous list when filtering so a second filter can revisit it.
+        listed = context.listed_launches if reuse_list else tuple(row.id for row in shown)
+        return Retrieval([Section("Commandes par statut", facts, ordered=True, note=note)],
+                         replace(context, listed_launches=listed))
+
     if compare or (complete and "memory" not in topics):
         topics.update(("overview", "completeness", "anomalies", "priorities"))
     if not topics and not procedures and focus:
@@ -237,7 +269,11 @@ def retrieve(db, user, question: str, launch_id: str | None, context: Conversati
         instructions = next_steps(sections)
         if instructions:
             sections.append(Section("Étapes à suivre", instructions, ordered=True))
-    return Retrieval(sections, Conversation(tuple(selected), tuple(topic for topic in _TOPICS if topic in topics), terms))
+    listed = tuple(fact.launch_id for section in sections
+                   if section.title == _TOPICS["overview"][0]
+                   for fact in section.facts if fact.launch_id)
+    return Retrieval(sections, Conversation(tuple(selected), tuple(topic for topic in _TOPICS if topic in topics),
+                                          terms, listed or context.listed_launches))
 
 
 def memory_section(db, user, phrase: str, focus, *, restrict_to_launches: bool) -> Section:

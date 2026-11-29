@@ -311,3 +311,18 @@ def test_separate_guide_and_business_chat(demo, monkeypatch):
         }).json()
         assert "Calcul du besoin" in result["answer"]
         assert "Guide local" not in result["answer"]
+
+
+def test_followup_filters_previous_order_list(demo, monkeypatch):
+    monkeypatch.setattr(assistant_gemini, "enabled", lambda: False)
+    with TestClient(app) as client:
+        login(client, "admin")
+        listing = ask(client, "Liste les commandes consultables").json()
+        assert listing["citations"]
+        result = ask(client, "lesquelles sont en attentes", conversation=listing["conversation"]).json()
+        assert result["mode"] == "local"
+        assert result["sections"][0]["title"] == "Commandes par statut"
+        assert f"sur {len(listing['citations'])} commandes" in result["answer"]
+        assert {source["launch_id"] for source in result["citations"]} <= {
+            source["launch_id"] for source in listing["citations"]
+        }
