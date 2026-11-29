@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from contextlib import closing
 from threading import BoundedSemaphore
@@ -10,6 +11,8 @@ import httpx
 from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel, Field, ValidationError
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL = "gemini-3.8-flash"
 _slots = BoundedSemaphore(2)
@@ -43,6 +46,9 @@ def answer(question: str, facts: list[dict[str, str]]) -> GeminiAnswer:
     try:
         key = os.environ["GEMINI_API_KEY"].strip()
         model = os.getenv("FRAMATEX_GEMINI_MODEL", "").strip() or DEFAULT_MODEL
+        thinking = (
+            types.ThinkingConfig(thinking_level="LOW") if model == DEFAULT_MODEL else None
+        )
         with closing(genai.Client(
             api_key=key, vertexai=False,
             http_options=types.HttpOptions(
@@ -53,14 +59,22 @@ def answer(question: str, facts: list[dict[str, str]]) -> GeminiAnswer:
                 model=model,
                 contents=json.dumps({"question": question, "sources": facts}, ensure_ascii=False),
                 config=types.GenerateContentConfig(
-                    system_instruction=_INSTRUCTIONS, max_output_tokens=1200,
+                    system_instruction=_INSTRUCTIONS, max_output_tokens=4096,
+                    thinking_config=thinking,
                     response_mime_type="application/json", response_schema=GeminiAnswer,
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
                 ),
             )
-        return GeminiAnswer.model_validate_json(response.text or "")
-    except (errors.APIError, httpx.HTTPError, ValidationError, ValueError, KeyError):
+        try:
+            return GeminiAnswer.model_validate_json(response.text or "")
+        except ValidationError:
+            finish_reason = response.candidates[0].finish_reason if response.candidates else None
+            logger.warning("Gemini Assist invalid response (finish_reason=%s)", finish_reason)
+            raise GeminiUnavailable() from None
+    except (errors.APIError, httpx.HTTPError, ValueError, KeyError) as exc:
         # Provider failures may contain sensitive data. Report only a local status.
+        code = exc.code if isinstance(exc, errors.APIError) else None
+        logger.warning("Gemini Assist failure (type=%s, status=%s)", type(exc).__name__, code)
         raise GeminiUnavailable() from None
     finally:
         _slots.release()
