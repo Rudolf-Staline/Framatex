@@ -87,6 +87,24 @@ def test_control_facts_and_verified_citations(demo, monkeypatch):
         assert all(set(fact) == {"id", "fact", "topic"} for fact in sent)
 
 
+def test_planned_controls_and_document_history_in_local_mode(demo, monkeypatch):
+    monkeypatch.setattr(assistant_gemini, "enabled", lambda: False)
+    with TestClient(app) as client:
+        login(client, "admin")
+        result = ask(client, "Quels contrôles sont prévus pour cette commande ?", demo["B"]).json()
+        assert result["mode"] == "local"
+        assert "Calcul du besoin" in result["answer"]
+        assert "Commandes et avancement" not in result["answer"]
+        assert any(source["folder"] == "jaune" for source in result["citations"])
+        current = ask(client, "Retrouve le document Excel BE", demo["E"]).json()
+        assert "Excel BE · calcul fictif · v2" in current["answer"]
+        assert "Excel BE · calcul fictif · v1" not in current["answer"]
+        history = ask(client, "Historique du document Excel BE", demo["E"]).json()
+        assert "Excel BE · calcul fictif · v2 (courante)" in history["answer"]
+        assert "Excel BE · calcul fictif · v1 (antérieure)" in history["answer"]
+        assert all(source["document_id"] for source in history["citations"])
+
+
 def test_scope_before_gemini_and_search_limit(demo, monkeypatch):
     monkeypatch.setattr(assistant_gemini, "enabled", lambda: True)
     sent = []
@@ -150,7 +168,8 @@ def test_comparison_and_followup_preserve_all_sections_and_verified_values(demo,
         assert any(section["ordered"] for section in result["sections"])
         follow_up = ask(client, "Et les validations ?", conversation=result["conversation"]).json()
         assert {demo["B"], demo["C"]} == {source["launch_id"] for source in follow_up["citations"]}
-        second = ask(client, "Et les pièces manquantes de la seconde ?", conversation=result["conversation"]).json()
+        second = ask(client, "Et les pièces manquantes de la seconde ?", launch_id=demo["B"],
+                     conversation=result["conversation"]).json()
         assert {demo["C"]} == {source["launch_id"] for source in second["citations"]}
         assert "Pièce douanière" in second["answer"] and "Calcul du besoin" not in second["answer"]
         multi = ask(client, "Quelles pièces manquent, quels documents sont présents ?", demo["B"]).json()

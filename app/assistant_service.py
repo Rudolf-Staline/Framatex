@@ -18,9 +18,9 @@ from .internal_service import visible_launches
 from .models import Document, DocumentVersion, Folder
 
 _REFERENCE = re.compile(r"\b[a-z0-9]+(?:[-_/][a-z0-9]+)+\b|\b[a-z]+\d{3,}\b")
-_DOCUMENT_WORDS = re.compile(r"\b(document\w*|piece\w*|facture\w*|version\w*|fiche\w*|bon|pdf|reception|certificat\w*)\b")
-_CONTROL_WORDS = re.compile(r"\b(manqu\w*|valid\w*|approuv\w*|approbation\w*|complet\w*|bloqu\w*)\b")
-_ORDER_WORDS = re.compile(r"\b(commande\w*|lancement\w*|dossier\w*|statut\w*|etat|phase\w*|avancement|"
+_DOCUMENT_WORDS = re.compile(r"\b(document\w*|piece\w*|facture\w*|version\w*|fiche\w*|bon|pdf|reception|certificat\w*|historique)\b")
+_CONTROL_WORDS = re.compile(r"\b(control\w*|manqu\w*|valid\w*|approuv\w*|approbation\w*|complet\w*|bloqu\w*)\b")
+_ORDER_WORDS = re.compile(r"\b(reference|commande\w*|lancement\w*|dossier\w*|statut\w*|etat|phase\w*|avancement|"
                           r"quantit\w*|article\w*|atelier\w*|livr(?:e|ee|es|ees)|date souhaitee)\b")
 _ORDER_LIST = re.compile(r"\b(liste|lister|quelles|quels|affiche|montre|voir)\b.*\b(commandes|lancements|dossiers)\b")
 _TOPICS = {
@@ -39,7 +39,8 @@ _CLAUSES = re.compile(r"[?;\n]+|\.\s+|(?:,\s*|\s+(?:et|puis)\s+)(?=(?:que\b|quel
 _STOP_WORDS = set(
     "quel quels quelle quelles comment peux pouvez peut puis est sont sur pour avec dans mes ses des les une "
     "moi cette celui leur ils elles document documents piece pieces commande commandes dossier dossiers "
-    "lancement lancements version versions cherche chercher recherche retrouve retrouver trouve trouver "
+    "lancement lancements version versions ancienne anciennes anciens anterieure anterieures historique "
+    "revision revisions cherche chercher recherche retrouve retrouver trouve trouver "
     "liste lister donne donner voir affiche afficher dernier derniers derniere dernieres disponible disponibles "
     "actuel actuelle actuels actuelles concernant veuillez toute tous pouvez vous existe existent fictif fictive "
     "dans lequel laquelle documentaires contient obtenir pourrions explique indique etape manquante present "
@@ -153,7 +154,8 @@ def retrieve(db, user, question: str, launch_id: str | None, context: Conversati
         must_access(db, user, launch_id)
     selected = sorted(named, key=named.get) or ([launch_id] if launch_id else list(context.launches))
     ordinal = re.search(r"\b(?:le|la)\s+(premier|premiere|second|seconde|deuxieme|troisieme)\b", phrase)
-    if ordinal and not (named or launch_id or compare) and len(selected) > 1:
+    if ordinal and not (named or compare) and context.launches:
+        selected = list(context.launches)
         position = {"premier": 0, "premiere": 0, "second": 1, "seconde": 1, "deuxieme": 1, "troisieme": 2}[ordinal[1]]
         if position >= len(selected):
             return Retrieval([], context, "Cette position ne correspond à aucune commande de la conversation.")
@@ -176,11 +178,11 @@ def retrieve(db, user, question: str, launch_id: str | None, context: Conversati
         topics.update(("completeness", "anomalies", "priorities"))
     # A reference in a document question is scope, not a second request to list orders.
     if not (compare or complete) and "overview" in topics and len(topics) > 1 and not re.search(
-        r"\b(statut|etat|avancement|quantit\w*|phase|article\w*|atelier\w*|livr(?:e|ee|es|ees)|date souhaitee)\b", phrase
+        r"\b(reference|statut|etat|avancement|quantit\w*|phase|article\w*|atelier\w*|livr(?:e|ee|es|ees)|date souhaitee)\b", phrase
     ):
         topics.discard("overview")
     if not focus and "completeness" in topics:
-        return Retrieval([], context, "Indiquez la référence de la commande pour vérifier ses pièces et validations.")
+        return Retrieval([], context, "Indiquez la référence de la commande pour vérifier ses contrôles, pièces et validations.")
     if not focus and topics == {"overview"} and not _ORDER_LIST.search(phrase):
         return Retrieval([], context, "Indiquez la référence de la commande ou ouvrez son dossier.")
     if not focus and topics and not launches:
@@ -188,6 +190,7 @@ def retrieve(db, user, question: str, launch_id: str | None, context: Conversati
     if not topics and not procedures:
         return Retrieval([], context)
 
+    history = bool(re.search(r"\b(historique|anciennes? versions?|versions? (?:anciennes?|anterieures?))\b", phrase))
     terms = document_terms(business, used) if "documents" in topics else ()
     if "documents" in topics and not terms and not named:
         terms = context.terms
@@ -197,7 +200,7 @@ def retrieve(db, user, question: str, launch_id: str | None, context: Conversati
     for folder in folders:
         if can(user, "document.read", folder.slug, folder.launch_id):
             readable[folder.launch_id].append(folder)
-    sections = assemble_sections(db, user, focus, scoped, readable, topics, terms, len(focus) > 1)
+    sections = assemble_sections(db, user, focus, scoped, readable, topics, terms, len(focus) > 1, history=history)
     if procedures:
         from .workspace_routes import GuideRequest, guide
         for clause in procedures[:3]:
@@ -219,7 +222,7 @@ def retrieve(db, user, question: str, launch_id: str | None, context: Conversati
 def clause_topics(clause: str) -> set[str]:
     topics = {name for name, (_, pattern) in _TOPICS.items() if pattern.search(clause)}
     if {"documents", "completeness"} <= topics and not re.search(
-        r"\b(retrouv\w*|list\w*|version\w*|consult\w*|ouvr\w*|recherch\w*)\b", clause
+        r"\b(retrouv\w*|list\w*|historique|version\w*|consult\w*|ouvr\w*|recherch\w*)\b", clause
     ):
         topics.discard("documents")
     return topics
@@ -233,7 +236,7 @@ def document_terms(clauses: list[str], used: set[str]) -> tuple[str, ...]:
                               if word not in _STOP_WORDS))[:8]
 
 
-def assemble_sections(db, user, focus, scoped, readable, topics, terms, compare):
+def assemble_sections(db, user, focus, scoped, readable, topics, terms, compare, *, history=False):
     sections = []
     controlled = {row.id: {f.slug for f in readable[row.id] if can(user, "controls.read", f.slug, row.id)}
                   for row in scoped}
@@ -253,17 +256,22 @@ def assemble_sections(db, user, focus, scoped, readable, topics, terms, compare)
             facts = control_facts(db, user, row, allowed,
                                   [folder.id for folder in readable[row.id] if folder.slug in allowed]) if allowed else []
             title = _TOPICS["completeness"][0]
-            sections.append(Section(f"{title} · {row.order_ref or row.name}" if compare else title,
-                                    facts, note=("Contrôles limités aux sous-dossiers autorisés. "
-                                                 "Jusqu’à quatre pièces et quatre circuits à traiter."
-                                                 if facts else "Aucun contrôle consultable dans ce périmètre.")))
+            if facts:
+                note = "Contrôles limités aux sous-dossiers autorisés. Jusqu’à quatre pièces et quatre circuits à traiter."
+            elif compare:
+                note = "Aucun sous-dossier commun avec droit de lecture des contrôles."
+            else:
+                note = "Vous n’avez pas accès aux contrôles de cette commande."
+            sections.append(Section(f"{title} · {row.order_ref or row.name}" if compare else title, facts, note=note))
     if "documents" in topics:
         for batch in ([row] for row in focus) if compare else [scoped]:
             folder_ids = [folder.id for row in batch for folder in readable[row.id]]
-            rows = search_visible_versions(db, folder_ids, list(terms), limit=4)
+            rows = search_visible_versions(db, folder_ids, list(terms), limit=4, history=history)
             facts = []
             for row in rows:
                 label = f"{row['title']} · v{row['version']}"
+                if history:
+                    label += " (courante)" if row["is_current"] else " (antérieure)"
                 detail = f"{label}, sous-dossier {row['folder']}, commande {row['order_ref'] or 'sans référence'}."
                 if row["excerpt"]:
                     detail += f" Extrait indexé : {row['excerpt'][:350]}"
@@ -271,8 +279,11 @@ def assemble_sections(db, user, focus, scoped, readable, topics, terms, compare)
             title = _TOPICS["documents"][0]
             if compare:
                 title += f" · {batch[0].order_ref or batch[0].name}"
-            note = ("Jusqu’à quatre versions courantes correspondantes." if facts
-                    else "Aucun document correspondant dans les sous-dossiers consultables.")
+            if facts:
+                qualification = "" if history else " courantes"
+                note = f"Jusqu’à quatre versions{qualification} correspondantes."
+            else:
+                note = "Aucun document correspondant dans les sous-dossiers consultables."
             sections.append(Section(title, facts, note=note))
     if topics & {"anomalies", "priorities"}:
         priority_sections(db, user, focus, scoped, controlled, topics, sections)

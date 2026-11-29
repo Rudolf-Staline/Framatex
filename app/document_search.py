@@ -68,16 +68,19 @@ def search_content(db, query: str, limit: int = 500) -> dict[str, str]:
     return {version_id: excerpt for version_id, excerpt in rows}
 
 
-def search_visible_versions(db, folder_ids: list[str], terms: list[str], limit: int = 5):
-    """Search current versions within an already-authorized set of folder IDs."""
+def search_visible_versions(db, folder_ids: list[str], terms: list[str], limit: int = 5, *, history: bool = False):
+    """Search within authorized folders, including previous versions on request."""
     if not folder_ids or not _postgres(db):
         return []
     tokens = TOKENS.findall(" ".join(terms))[:8]
     query = " | ".join(f"{token.lower()}:*" for token in tokens)
     statement = text("""
-        WITH search AS (SELECT to_tsquery('simple', framatex_unaccent(:query)) AS terms)
+        WITH search AS (
+            SELECT to_tsquery('simple', framatex_unaccent(:query)) AS terms,
+                   to_tsquery('simple', framatex_unaccent(:all_terms)) AS all_terms
+        )
         SELECT d.id AS document_id, d.title, d.doc_type, l.id AS launch_id, l.order_ref,
-               f.slug AS folder, v.number AS version,
+               f.slug AS folder, v.number AS version, v.number = latest_version.number AS is_current,
                CASE WHEN i.search_vector @@ search.terms THEN
                   ts_headline('simple', i.content, search.terms,
                               'StartSel=[, StopSel=], MaxWords=24, MinWords=6, MaxFragments=1')
@@ -88,15 +91,24 @@ def search_visible_versions(db, folder_ids: list[str], terms: list[str], limit: 
         JOIN document_versions v ON v.document_id = d.id AND v.deleted_at IS NULL
         LEFT JOIN document_search_index i ON i.version_id = v.id
         CROSS JOIN search
+        CROSS JOIN LATERAL (
+            SELECT max(latest.number) AS number FROM document_versions latest
+            WHERE latest.document_id = d.id AND latest.deleted_at IS NULL
+        ) latest_version
+        CROSS JOIN LATERAL (
+            SELECT to_tsvector('simple', framatex_unaccent(concat_ws(' ', d.title, d.doc_type,
+                                                                      v.original_name))) AS vector
+        ) metadata
         WHERE f.id IN :folder_ids
-          AND v.number = (SELECT max(latest.number) FROM document_versions latest
-                          WHERE latest.document_id = d.id AND latest.deleted_at IS NULL)
-          AND (:query = '' OR i.search_vector @@ search.terms OR
-               to_tsvector('simple', framatex_unaccent(concat_ws(' ', d.title, d.doc_type,
-                                                                v.original_name))) @@ search.terms)
-        ORDER BY ts_rank(i.search_vector, search.terms) DESC NULLS LAST,
+          AND (:history OR v.number = latest_version.number)
+          AND (:query = '' OR i.search_vector @@ search.terms OR metadata.vector @@ search.terms)
+        ORDER BY COALESCE(metadata.vector @@ search.all_terms, false) DESC,
+                 COALESCE(metadata.vector @@ search.terms, false) DESC,
+                 COALESCE(i.search_vector @@ search.all_terms, false) DESC,
+                 ts_rank(i.search_vector, search.terms) DESC NULLS LAST,
                  v.created_at DESC, v.id
         LIMIT :limit
     """).bindparams(bindparam("folder_ids", expanding=True))
     return db.execute(statement, {"folder_ids": folder_ids, "query": query,
-                                  "limit": limit}).mappings().all()
+                                  "all_terms": query.replace(" | ", " & "),
+                                  "history": history, "limit": limit}).mappings().all()
