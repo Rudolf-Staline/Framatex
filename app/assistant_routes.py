@@ -15,6 +15,7 @@ from pydantic import ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from . import assistant_gemini
+from .business_chat_queries import execute_order_query
 from .assistant_service import Conversation, _COLLECTIVE_PROBLEMS, fold, partner_directory, retrieve
 from .core import COOKIE, SECRET_KEY, get_current_user, get_db
 from .models import User
@@ -89,7 +90,9 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
     directory = re.search(r"\b(?:list\w*|affich\w*|montr\w*)\b\s*(?:[- ]?moi\s+)?(?:(?:les|des|nos|mes)\s+)?\b(partenaires?|fournisseurs?|ateliers?|clients?)\b",
                           fold(question)) if business_only else None
     collective_history = _COLLECTIVE_PROBLEMS.search(fold(question))
-    if not collective_history and (directory or (intent and intent.action == "partner_list")):
+    if intent and intent.action == "order_query" and not collective_history:
+        result = execute_order_query(db, user, intent.order_query, payload.launch_id, context)
+    elif not collective_history and (directory or (intent and intent.action == "partner_list")):
         party = directory[1].rstrip("s") if directory else (intent.party_type or "")
         result = partner_directory(db, user, "" if party == "partenaire" else party, context)
     else:
@@ -103,7 +106,8 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
     if not result.sections:
         if result.clarification:
             return {"title": "Framatex Assist", "answer": result.clarification, "mode": "clarification",
-                    "citations": [], "context_launch_id": None, "conversation": token}
+                    "citations": [], "context_launch_id": None, "conversation": token,
+                    "interpretation": "gemini" if interpreted else "local"}
         if business_only:
             return {"title": "Chatbot métier",
                     "answer": "Posez une question sur une commande, ses documents ou la mémoire métier. Pour une procédure, ouvrez l’assistant de prise en main.",
@@ -162,7 +166,7 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
         citations.extend(indexed[item].citation(item) for item in identifiers)
     answer = "\n\n".join("\n".join([section["title"], *(item["text"] for item in section["items"]),
                                    *([section["note"]] if section["note"] else [])]) for section in sections)
-    return {"title": "Framatex Assist", "answer": answer, "sections": sections, "source": source, "mode": mode,
+    return {"title": "Chatbot métier" if business_only else "Framatex Assist", "answer": answer, "sections": sections, "source": source, "mode": mode,
             "conversation": token, "interpretation": "gemini" if interpreted else "local",
             "context_launch_id": result.context.launches[0] if len(result.context.launches) == 1 else None,
             "citations": citations}
