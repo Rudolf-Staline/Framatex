@@ -1,6 +1,8 @@
 """Authenticated, source-backed Framatex Assist conversation endpoint."""
 from __future__ import annotations
 
+import re
+
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from hmac import digest
@@ -13,7 +15,7 @@ from pydantic import ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from . import assistant_gemini
-from .assistant_service import Conversation, retrieve
+from .assistant_service import Conversation, fold, partner_directory, retrieve
 from .core import COOKIE, SECRET_KEY, get_current_user, get_db
 from .models import User
 from .workspace_routes import GuideRequest, guide
@@ -72,7 +74,30 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
     launch_id = payload.launch_id
     if not launch_id and len(context.launches) == 1:
         launch_id = context.launches[0]
-    result = retrieve(db, user, payload.question, payload.launch_id, context, include_procedures=not business_only)
+    question = payload.question
+    intent = None
+    interpreted = False
+    if business_only and assistant_gemini.enabled() and allow_generation(user_id):
+        # Do not hold a database connection during the remote request.
+        db.commit()
+        try:
+            intent = assistant_gemini.interpret(question, has_order_list=bool(context.listed_launches),
+                                                has_launch_context=bool(launch_id or context.launches))
+            interpreted = True
+        except assistant_gemini.GeminiUnavailable:
+            pass
+    directory = re.search(r"\b(?:list\w*|affich\w*|montr\w*)\b\s*(?:[- ]?moi\s+)?(?:(?:les|des|nos|mes)\s+)?\b(partenaires?|fournisseurs?|ateliers?|clients?)\b",
+                          fold(question)) if business_only else None
+    if directory or (intent and intent.action == "partner_list"):
+        party = directory[1].rstrip("s") if directory else (intent.party_type or "")
+        result = partner_directory(db, user, "" if party == "partenaire" else party, context)
+    else:
+        if intent and intent.action == "business_question" and intent.question and len(intent.question.strip()) >= 2:
+            question = intent.question.strip()
+        result = retrieve(db, user, question, payload.launch_id, context, include_procedures=not business_only)
+        if question != payload.question and (not result.sections or result.clarification):
+            result = retrieve(db, user, payload.question, payload.launch_id, context,
+                              include_procedures=not business_only)
     token = write_context(result.context, user_id, session_id)
     if not result.sections:
         if result.clarification:
@@ -106,7 +131,7 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
     rank = {}
     source = "Données Framatex"
     mode = "local"
-    if candidates and assistant_gemini.enabled() and allow_generation(user_id):
+    if candidates and not business_only and assistant_gemini.enabled() and allow_generation(user_id):
         db.close()
         try:
             response = assistant_gemini.answer(payload.question, candidates)
@@ -137,6 +162,6 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
     answer = "\n\n".join("\n".join([section["title"], *(item["text"] for item in section["items"]),
                                    *([section["note"]] if section["note"] else [])]) for section in sections)
     return {"title": "Framatex Assist", "answer": answer, "sections": sections, "source": source, "mode": mode,
-            "conversation": token,
+            "conversation": token, "interpretation": "gemini" if interpreted else "local",
             "context_launch_id": result.context.launches[0] if len(result.context.launches) == 1 else None,
             "citations": citations}

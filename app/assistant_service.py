@@ -80,11 +80,13 @@ class Fact:
     detail: str | None = None
     order: dict | None = None
     note_id: str | None = None
+    partner_id: str | None = None
 
     def citation(self, identifier: str) -> dict[str, str | None]:
         return {"id": identifier, "label": self.label, "launch_id": self.launch_id,
                 "area": self.area, "folder": self.folder, "document_id": self.document_id,
-                "destination": self.destination, **({"note_id": self.note_id} if self.note_id else {})}
+                "destination": self.destination, **({"note_id": self.note_id} if self.note_id else {}),
+                **({"partner_id": self.partner_id} if self.partner_id else {})}
 
 
 @dataclass(frozen=True)
@@ -122,6 +124,19 @@ def is_procedure(question: str) -> bool:
         r"retrouver\s+une\s+piece)\b|^expliquer le statut d.un dossier$|"
         r"^quelles sont les regles de classement", phrase
     ))
+
+
+def partner_directory(db, user, party_type: str, context: Conversation) -> Retrieval:
+    from .business_memory_routes import partners
+
+    rows = partners(party_type=party_type, user=user, db=db)
+    facts = [Fact(row["name"], f'{row["name"]} · {row["party_type"].capitalize()}'
+                  + (f' · {row["business_reference"]}' if row["business_reference"] else ""),
+                  None, partner_id=row["id"]) for row in rows[:20]]
+    note = "Aucun partenaire consultable." if not facts else None
+    if len(rows) > len(facts):
+        note = "Les 20 premiers résultats sont affichés. Consultez la mémoire métier pour rechercher les autres."
+    return Retrieval([Section("Partenaires", facts, ordered=True, note=note)], context)
 
 
 def retrieve(db, user, question: str, launch_id: str | None, context: Conversation, *, include_procedures: bool = True) -> Retrieval:

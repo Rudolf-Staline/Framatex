@@ -326,3 +326,23 @@ def test_followup_filters_previous_order_list(demo, monkeypatch):
         assert {source["launch_id"] for source in result["citations"]} <= {
             source["launch_id"] for source in listing["citations"]
         }
+
+
+def test_business_chat_interprets_before_searching_partner_directory(demo, monkeypatch):
+    monkeypatch.setattr(assistant_gemini, "enabled", lambda: True)
+    questions = []
+
+    def interpret(question, **context):
+        questions.append((question, context))
+        return assistant_gemini.QuestionIntent(action="partner_list", party_type="fournisseur")
+
+    monkeypatch.setattr(assistant_gemini, "interpret", interpret)
+    with TestClient(app) as client:
+        login(client, "admin")
+        response = client.post("/api/assistant/chat?business_only=true", headers=HEADERS,
+                               json={"question": "Avec qui on se fournit déjà ?"})
+        assert response.status_code == 200
+        result = response.json()
+        assert questions[0][0] == "Avec qui on se fournit déjà ?"
+        assert result["interpretation"] == "gemini"
+        assert result["sections"][0]["title"] == "Partenaires"

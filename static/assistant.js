@@ -75,7 +75,9 @@ function bindGuideNavigation(bubble,response){
   button.addEventListener('click',async()=>{try{
    const source=response.citations?.[button.dataset.assistantSource];
    const target=source||response;
-   if(source?.note_id){
+   if(source?.partner_id){
+    await bmPartnerSheet(source.partner_id);
+   }else if(source?.note_id){
     const note=await api('/api/workspace/business-memory/'+encodeURIComponent(source.note_id));
     modal('Note de mémoire métier',bmNoteCard(note),true);
     bmBindNotes(overlay,()=>Promise.resolve());
