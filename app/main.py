@@ -919,6 +919,8 @@ app.include_router(mail_router)
 
 from .workspace_routes import router as workspace_router
 app.include_router(workspace_router)
+from .assistant_routes import router as assistant_router
+app.include_router(assistant_router)
 
 # 0.10 — graphe métier et estimations non destructives.
 from .impact_sim_routes import router as impact_sim_router

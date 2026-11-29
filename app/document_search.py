@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 
 TOKENS = re.compile(r'[\wÀ-ÿ]{2,}', flags=re.UNICODE)
 
@@ -66,3 +66,37 @@ def search_content(db, query: str, limit: int = 500) -> dict[str, str]:
         FROM document_content_fts WHERE document_content_fts MATCH :query LIMIT :limit'''),
         {'query': expression, 'limit': limit}).all()
     return {version_id: excerpt for version_id, excerpt in rows}
+
+
+def search_visible_versions(db, folder_ids: list[str], terms: list[str], limit: int = 5):
+    """Search current versions within an already-authorized set of folder IDs."""
+    if not folder_ids or not _postgres(db):
+        return []
+    tokens = TOKENS.findall(" ".join(terms))[:8]
+    query = " | ".join(f"{token.lower()}:*" for token in tokens)
+    statement = text("""
+        WITH search AS (SELECT to_tsquery('simple', framatex_unaccent(:query)) AS terms)
+        SELECT d.id AS document_id, d.title, d.doc_type, l.id AS launch_id, l.order_ref,
+               f.slug AS folder, v.number AS version,
+               CASE WHEN i.search_vector @@ search.terms THEN
+                  ts_headline('simple', i.content, search.terms,
+                              'StartSel=[, StopSel=], MaxWords=24, MinWords=6, MaxFragments=1')
+               END AS excerpt
+        FROM folders f
+        JOIN launches l ON l.id = f.launch_id
+        JOIN documents d ON d.folder_id = f.id AND d.deleted_at IS NULL
+        JOIN document_versions v ON v.document_id = d.id AND v.deleted_at IS NULL
+        LEFT JOIN document_search_index i ON i.version_id = v.id
+        CROSS JOIN search
+        WHERE f.id IN :folder_ids
+          AND v.number = (SELECT max(latest.number) FROM document_versions latest
+                          WHERE latest.document_id = d.id AND latest.deleted_at IS NULL)
+          AND (:query = '' OR i.search_vector @@ search.terms OR
+               to_tsvector('simple', framatex_unaccent(concat_ws(' ', d.title, d.doc_type,
+                                                                v.original_name))) @@ search.terms)
+        ORDER BY ts_rank(i.search_vector, search.terms) DESC NULLS LAST,
+                 v.created_at DESC, v.id
+        LIMIT :limit
+    """).bindparams(bindparam("folder_ids", expanding=True))
+    return db.execute(statement, {"folder_ids": folder_ids, "query": query,
+                                  "limit": limit}).mappings().all()

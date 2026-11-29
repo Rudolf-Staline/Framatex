@@ -1,0 +1,393 @@
+"""Read-only facts and navigation for the authenticated internal assistant."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, replace
+from unicodedata import combining, normalize
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import aliased
+
+from .access import must_access
+from .access_control import can
+from .approval_models import ApprovalRun, ApprovalStage
+from .completeness import evaluate
+from .document_search import search_visible_versions
+from .internal_models import LaunchOperations
+from .internal_service import visible_launches
+from .models import Document, DocumentVersion, Folder
+
+_REFERENCE = re.compile(r"\b[a-z0-9]+(?:[-_/][a-z0-9]+)+\b|\b[a-z]+\d{3,}\b")
+_DOCUMENT_WORDS = re.compile(r"\b(document\w*|piece\w*|facture\w*|version\w*|fiche\w*|bon|pdf|reception|certificat\w*)\b")
+_CONTROL_WORDS = re.compile(r"\b(manqu\w*|valid\w*|approuv\w*|approbation\w*|complet\w*|bloqu\w*)\b")
+_ORDER_WORDS = re.compile(r"\b(commande\w*|lancement\w*|dossier\w*|statut\w*|etat|phase\w*|avancement|"
+                          r"quantit\w*|article\w*|atelier\w*|livr(?:e|ee|es|ees)|date souhaitee)\b")
+_ORDER_LIST = re.compile(r"\b(liste|lister|quelles|quels|affiche|montre|voir)\b.*\b(commandes|lancements|dossiers)\b")
+_TOPICS = {
+    "overview": ("Commandes et avancement", _ORDER_WORDS),
+    "completeness": ("Pièces manquantes et validations", _CONTROL_WORDS),
+    "documents": ("Documents et versions", _DOCUMENT_WORDS),
+    "anomalies": ("Anomalies à examiner", re.compile(r"\b(anomal\w*|ecart\w*|incoher\w*|alert\w*|correct\w*)\b")),
+    "priorities": ("Priorités métier", re.compile(r"\b(priorit\w*|urgen\w*|retard\w*|echeanc\w*|d.abord|actions? a)\b")),
+}
+_COMPARE = re.compile(r"\b(compar\w*|differences?|ecarts? entre|versus|vs)\b")
+_DEMO_PAIR = re.compile(r"\b(?:dossiers|commandes|demos) ([a-e])\s+(?:et|avec|versus|vs)\s+([a-e])\b")
+_STEPS = re.compile(r"\b(que faire|quoi faire|etapes?|comment (?:traiter|agir|corriger|resoudre)|actions? a (?:faire|mener))\b")
+_ALL = re.compile(r"\b(analyse\w*|bilan|synthese|resume|point complet|etat des lieux)\b")
+_CLAUSES = re.compile(r"[?;\n]+|\.\s+|(?:,\s*|\s+(?:et|puis)\s+)(?=(?:que\b|quel\w*|comment|"
+                      r"ou\s+(?:puis|trouv|depos)|compar|liste|identifie|explique|donne|montre|detail|indique|retrouv))")
+_STOP_WORDS = set(
+    "quel quels quelle quelles comment peux pouvez peut puis est sont sur pour avec dans mes ses des les une "
+    "moi cette celui leur ils elles document documents piece pieces commande commandes dossier dossiers "
+    "lancement lancements version versions cherche chercher recherche retrouve retrouver trouve trouver "
+    "liste lister donne donner voir affiche afficher dernier derniers derniere dernieres disponible disponibles "
+    "actuel actuelle actuels actuelles concernant veuillez toute tous pouvez vous existe existent fictif fictive "
+    "dans lequel laquelle documentaires contient obtenir pourrions explique indique etape manquante present "
+    "presente presents presentes".split()
+)
+_REQUIREMENT_STATUS = {
+    "missing": "la pièce « {title} » est manquante",
+    "pending_validation": "la validation documentaire de « {title} » est en attente",
+    "to_verify": "l’identification de « {title} » reste à vérifier",
+    "incompatible": "la pièce « {title} » est incompatible",
+}
+
+
+@dataclass(frozen=True)
+class Fact:
+    label: str
+    text: str
+    launch_id: str
+    area: str | None = None
+    folder: str | None = None
+    document_id: str | None = None
+    destination: str | None = None
+    heading: str | None = None
+    status: str | None = None
+    detail: str | None = None
+    order: dict | None = None
+
+    def citation(self, identifier: str) -> dict[str, str | None]:
+        return {"id": identifier, "label": self.label, "launch_id": self.launch_id,
+                "area": self.area, "folder": self.folder, "document_id": self.document_id,
+                "destination": self.destination}
+
+
+@dataclass(frozen=True)
+class Section:
+    title: str
+    facts: list[Fact]
+    ordered: bool = False
+    note: str | None = None
+    comparison: bool = False
+
+
+@dataclass(frozen=True)
+class Conversation:
+    launches: tuple[str, ...] = ()
+    topics: tuple[str, ...] = ()
+    terms: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Retrieval:
+    sections: list[Section]
+    context: Conversation
+    clarification: str | None = None
+
+
+def fold(value: str) -> str:
+    return "".join(char for char in normalize("NFKD", value.casefold()) if not combining(char))
+
+
+def is_procedure(question: str) -> bool:
+    phrase = fold(question).strip()
+    return bool(re.match(
+        r"^(?:ou|comment)\s+(?:puis-je\s+)?(?:deposer|classer|ajouter|importer|creer|configurer|verifier|"
+        r"retrouver\s+une\s+piece)\b|^expliquer le statut d.un dossier$|"
+        r"^quelles sont les regles de classement", phrase
+    ))
+
+
+def retrieve(db, user, question: str, launch_id: str | None, context: Conversation) -> Retrieval:
+    phrase = fold(question).replace("’", "'")
+    launches = visible_launches(db, user)
+    allowed = {row.id: row for row in launches}
+    named = {}
+    used = set()
+    pair = _DEMO_PAIR.search(phrase)
+    demo_codes = set()
+    for launch in launches:
+        values = [fold(v) for v in (launch.order_ref, launch.orli_ref, launch.name) if v]
+        demo_alias = re.match(r"^demo ([a-e])\b", fold(launch.name))
+        if demo_alias and (launch.order_ref or "").startswith("FR-DEMO-"):
+            values.extend(f"{prefix} {demo_alias[1]}" for prefix in ("demo", "dossier", "commande"))
+            demo_codes.add(demo_alias[1])
+        hits = {value: match.start() for value in values
+                if (match := re.search(r"(?<!\w)" + re.escape(value) + r"(?!\w)", phrase))}
+        if hits:
+            named[launch.id] = min(hits.values())
+            used.update(hits)
+        if pair and demo_alias and (launch.order_ref or "").startswith("FR-DEMO-"):
+            for group in (1, 2):
+                if demo_alias[1] == pair[group]:
+                    named[launch.id] = pair.start(group)
+                    used.add(pair[0])
+
+    clauses = [clause.strip() for clause in _CLAUSES.split(phrase) if clause.strip()]
+    procedures = [clause for clause in clauses if is_procedure(clause)]
+    business = [clause for clause in clauses if clause not in procedures]
+    topics = {topic for clause in business for topic in clause_topics(clause)}
+    compare = bool(_COMPARE.search(phrase)) or len(named) >= 2
+    complete = bool(_ALL.search(phrase))
+    steps = bool(_STEPS.search(phrase))
+    unknown_order = any(
+        re.search(r"\d", ref) and ref not in used
+        and (ref.startswith("fr-demo-") or compare or ("overview" in topics and "documents" not in topics)
+             or re.search(r"\b(?:commande|lancement|dossier)\s+(?:n[°o]\s*)?" + re.escape(ref), phrase))
+        for ref in _REFERENCE.findall(phrase)
+    ) or any(alias not in used for alias in re.findall(r"\b(?:demo|dossier|commande) [a-e](?=\b(?:\s*(?:\?|,|;|et\b|avec\b|$)))", phrase))
+    if unknown_order or pair and not set(pair.groups()) <= demo_codes:
+        return Retrieval([], Conversation(), "Une référence ne correspond à aucune commande consultable. Vérifiez les références.")
+    if launch_id:
+        must_access(db, user, launch_id)
+    selected = sorted(named, key=named.get) or ([launch_id] if launch_id else list(context.launches))
+    ordinal = re.search(r"\b(?:le|la)\s+(premier|premiere|second|seconde|deuxieme|troisieme)\b", phrase)
+    if ordinal and not (named or launch_id or compare) and len(selected) > 1:
+        position = {"premier": 0, "premiere": 0, "second": 1, "seconde": 1, "deuxieme": 1, "troisieme": 2}[ordinal[1]]
+        if position >= len(selected):
+            return Retrieval([], context, "Cette position ne correspond à aucune commande de la conversation.")
+        selected = [selected[position]]
+    if compare and len(named) == 1 and len(context.launches) == 1 and context.launches[0] != selected[0]:
+        selected = [context.launches[0], *selected]
+    if len(selected) > 3:
+        return Retrieval([], Conversation(), "Indiquez jusqu’à trois commandes à examiner ensemble.")
+    if any(item not in allowed for item in selected):
+        return Retrieval([], Conversation(), "Le dossier de la conversation n’est plus consultable. Indiquez une référence accessible.")
+    if compare and len(selected) < 2:
+        return Retrieval([], context, "Indiquez au moins deux références de commandes consultables pour les comparer.")
+    focus = [allowed[item] for item in selected]
+
+    if complete or compare:
+        topics.update(("overview", "completeness", "anomalies", "priorities"))
+    if not topics and not procedures and focus:
+        topics.update(context.topics or ("overview",))
+    if steps and focus and not (topics - {"overview"}):
+        topics.update(("completeness", "anomalies", "priorities"))
+    # A reference in a document question is scope, not a second request to list orders.
+    if not (compare or complete) and "overview" in topics and len(topics) > 1 and not re.search(
+        r"\b(statut|etat|avancement|quantit\w*|phase|article\w*|atelier\w*|livr(?:e|ee|es|ees)|date souhaitee)\b", phrase
+    ):
+        topics.discard("overview")
+    if not focus and "completeness" in topics:
+        return Retrieval([], context, "Indiquez la référence de la commande pour vérifier ses pièces et validations.")
+    if not focus and topics == {"overview"} and not _ORDER_LIST.search(phrase):
+        return Retrieval([], context, "Indiquez la référence de la commande ou ouvrez son dossier.")
+    if not focus and topics and not launches:
+        return Retrieval([], context, "Aucune commande consultable.")
+    if not topics and not procedures:
+        return Retrieval([], context)
+
+    terms = document_terms(business, used) if "documents" in topics else ()
+    if "documents" in topics and not terms and not named:
+        terms = context.terms
+    scoped = focus or (launches[:8] if topics & {"anomalies", "priorities"} else launches)
+    folders = db.scalars(select(Folder).where(Folder.launch_id.in_([row.id for row in scoped]))).all()
+    readable = {row.id: [] for row in scoped}
+    for folder in folders:
+        if can(user, "document.read", folder.slug, folder.launch_id):
+            readable[folder.launch_id].append(folder)
+    sections = assemble_sections(db, user, focus, scoped, readable, topics, terms, len(focus) > 1)
+    if procedures:
+        from .workspace_routes import GuideRequest, guide
+        for clause in procedures[:3]:
+            local = guide(GuideRequest(question=clause[:500], launch_id=selected[0] if len(selected) == 1 else None), user, db)
+            if local["destination"]:
+                sections.append(Section("Guide local", [
+                    Fact(local["title"], local["answer"], local["launch_id"], local["area"],
+                         local["folder"], destination=local["destination"])
+                ]))
+            elif sections:
+                sections.append(Section("Guide local", [], note=local["answer"]))
+    if steps:
+        instructions = next_steps(sections)
+        if instructions:
+            sections.append(Section("Étapes à suivre", instructions, ordered=True))
+    return Retrieval(sections, Conversation(tuple(selected), tuple(topic for topic in _TOPICS if topic in topics), terms))
+
+
+def clause_topics(clause: str) -> set[str]:
+    topics = {name for name, (_, pattern) in _TOPICS.items() if pattern.search(clause)}
+    if {"documents", "completeness"} <= topics and not re.search(
+        r"\b(retrouv\w*|list\w*|version\w*|consult\w*|ouvr\w*|recherch\w*)\b", clause
+    ):
+        topics.discard("documents")
+    return topics
+
+
+def document_terms(clauses: list[str], used: set[str]) -> tuple[str, ...]:
+    query = " ".join(clause for clause in clauses if "documents" in clause_topics(clause))
+    for value in sorted(used, key=len, reverse=True):
+        query = query.replace(value, " ")
+    return tuple(dict.fromkeys(word for word in re.findall(r"\b[a-z0-9]{3,}\b", query)
+                              if word not in _STOP_WORDS))[:8]
+
+
+def assemble_sections(db, user, focus, scoped, readable, topics, terms, compare):
+    sections = []
+    controlled = {row.id: {f.slug for f in readable[row.id] if can(user, "controls.read", f.slug, row.id)}
+                  for row in scoped}
+    if "overview" in topics:
+        rows = (focus or scoped)[:5]
+        sections.append(Section("Comparaison des commandes" if compare else _TOPICS["overview"][0],
+                                [order_fact(db, row, include_operations=True) for row in rows],
+                                note=None if focus else "Jusqu’à cinq commandes consultables récemment mises à jour.",
+                                comparison=compare))
+    if "completeness" in topics:
+        common = set.intersection(*(controlled[row.id] for row in focus)) if compare else None
+        if compare:
+            scope = ", ".join(sorted(common)) if common else "aucun sous-dossier commun"
+            sections.append(Section("Périmètre de comparaison", [], note=f"Contrôles comparés sur les sous-dossiers communs consultables : {scope}."))
+        for row in focus:
+            allowed = common if compare else controlled[row.id]
+            facts = control_facts(db, user, row, allowed,
+                                  [folder.id for folder in readable[row.id] if folder.slug in allowed]) if allowed else []
+            title = _TOPICS["completeness"][0]
+            sections.append(Section(f"{title} · {row.order_ref or row.name}" if compare else title,
+                                    facts, note=("Contrôles limités aux sous-dossiers autorisés. "
+                                                 "Jusqu’à quatre pièces et quatre circuits à traiter."
+                                                 if facts else "Aucun contrôle consultable dans ce périmètre.")))
+    if "documents" in topics:
+        for batch in ([row] for row in focus) if compare else [scoped]:
+            folder_ids = [folder.id for row in batch for folder in readable[row.id]]
+            rows = search_visible_versions(db, folder_ids, list(terms), limit=4)
+            facts = []
+            for row in rows:
+                label = f"{row['title']} · v{row['version']}"
+                detail = f"{label}, sous-dossier {row['folder']}, commande {row['order_ref'] or 'sans référence'}."
+                if row["excerpt"]:
+                    detail += f" Extrait indexé : {row['excerpt'][:350]}"
+                facts.append(Fact(label, detail, row["launch_id"], "documents", row["folder"], row["document_id"]))
+            title = _TOPICS["documents"][0]
+            if compare:
+                title += f" · {batch[0].order_ref or batch[0].name}"
+            note = ("Jusqu’à quatre versions courantes correspondantes." if facts
+                    else "Aucun document correspondant dans les sous-dossiers consultables.")
+            sections.append(Section(title, facts, note=note))
+    if topics & {"anomalies", "priorities"}:
+        priority_sections(db, user, focus, scoped, controlled, topics, sections)
+    return sections
+
+
+def priority_sections(db, user, focus, scoped, controlled, topics, sections):
+    from .workspace_routes import build_priorities
+
+    entries = []
+    for row in scoped[:8]:
+        if not controlled[row.id]:
+            continue
+        for item in build_priorities(user, db, row)["items"]:
+            folder = item["folder"] or ("rose" if item["area"] == "mail" else None)
+            if folder not in controlled[row.id]:
+                continue
+            label = row.order_ref or row.name
+            severity = {"urgent": "Échéance dépassée", "high": "À traiter", "normal": "À suivre"}[item["priority"]]
+            text = f"Commande {label} · {severity} · {item['title']}. {item['description']}"
+            detail = f"Commande {label} · {item['description']}"
+            if item["deadline"]:
+                text += f" · Échéance : {item['deadline']}."
+                detail += f" · Échéance : {item['deadline']}."
+            area = "completeness" if item["kind"] in {"missing", "validation", "identification"} else item["area"]
+            entries.append((item["rank"], item["deadline"] or "9999-12-31", item["kind"],
+                            Fact(item["title"], text, row.id, area, folder,
+                                 heading=item["title"], detail=detail,
+                                 status="missing" if item["kind"] == "missing" else item["priority"])))
+    entries.sort(key=lambda item: (item[0], item[1]))
+    note = ("Résultats selon les droits propres à chaque commande sélectionnée." if focus
+            else "Aperçu des huit commandes consultables les plus récemment mises à jour.")
+    for topic in ("anomalies", "priorities"):
+        if topic not in topics:
+            continue
+        relevant = [fact for _, _, kind, fact in entries if topic == "priorities" or
+                    kind in {"identification", "impact", "correction", "quality", "excel", "ambiguity"}]
+        message = note + (" Jusqu’à cinq éléments." if relevant else " Aucun élément consultable détecté.")
+        sections.append(Section(_TOPICS[topic][0], relevant[:5], note=message))
+
+
+def next_steps(sections: list[Section]) -> list[Fact]:
+    instructions = {
+        "completeness": "Ouvrez la complétude. Vérifiez l’exigence et la version courante, puis demandez le dépôt ou la validation à la personne habilitée.",
+        "approvals": "Ouvrez le circuit d’approbation. Vérifiez l’étape active et sollicitez le valideur indiqué.",
+        "quality": "Consultez les deux valeurs et leurs versions dans la rubrique Cohérence. Faites confirmer l’écart avant de corriger une pièce.",
+        "workflow": "Ouvrez Versions et décisions. Vérifiez la version concernée et examinez son impact avant toute décision.",
+        "mail": "Ouvrez Emails et engagements. Vérifiez l’échéance et le responsable affichés avant de relancer.",
+        "documents": "Ouvrez la source et vérifiez la version courante avant de l’utiliser.",
+    }
+    steps = {}
+    for section in sections:
+        for fact in section.facts:
+            if fact.area in instructions and fact.area not in steps and fact.label != "Contrôles de la commande":
+                steps[fact.area] = replace(fact, text=instructions[fact.area])
+    return list(steps.values())[:5]
+
+
+def order_fact(db, launch, *, include_operations: bool) -> Fact:
+    label = launch.order_ref or launch.name
+    detail = f"{label} · {launch.name} · Statut du lancement : {launch.status}."
+    operations = db.get(LaunchOperations, launch.id) if include_operations else None
+    fields = {}
+    if operations:
+        for field, value in (("Article", operations.article), ("Quantité", operations.quantity),
+                             ("Quantité lancée", operations.quantity_launched),
+                             ("Quantité livrée", operations.quantity_delivered),
+                             ("Atelier", operations.workshop), ("Date souhaitée", operations.desired_date)):
+            if value is not None:
+                detail += f" {field} : {value}."
+                fields[field] = str(value)
+    return Fact(f"Commande {label}", detail, launch.id,
+                order={"reference": label, "name": launch.name, "status": launch.status, "fields": fields})
+
+
+def control_facts(db, user, launch, permitted: set[str], folder_ids: list[str]) -> list[Fact]:
+    order = f"Commande {launch.order_ref or launch.name}"
+    report = evaluate(db, launch, user, lambda _user, action, slug=None: (
+        slug in permitted if action == "document.read" else can(user, action, slug, launch.id)
+    ))
+    facts = []
+    if report["visible_rules"]:
+        missing = sum(row["due"] and row["status"] == "missing" for row in report["rows"])
+        pending_validation = sum(row["due"] and row["status"] == "pending_validation" for row in report["rows"])
+        facts.append(Fact("Synthèse de complétude",
+                          f"{order} : {missing} pièce(s) exigible(s) manquante(s), "
+                          f"{pending_validation} validation(s) documentaire(s) en attente.",
+                          launch.id, "completeness"))
+    for row in report["rows"]:
+        status = _REQUIREMENT_STATUS.get(row["status"])
+        if status and row["due"]:
+            facts.append(Fact(f"Complétude · {row['title']}", f"{order} : {status.format(title=row['title'])}.",
+                              launch.id, "completeness", row["folder"],
+                              heading=row["title"], status=row["status"],
+                              detail=f"{order} · Sous-dossier {row['folder']}"))
+    latest = aliased(DocumentVersion)
+    current = select(func.max(latest.number)).where(
+        latest.document_id == Document.id, latest.deleted_at.is_(None)
+    ).correlate(Document).scalar_subquery()
+    pending = db.execute(
+        select(Document.title, Folder.slug, ApprovalStage.name)
+        .select_from(ApprovalRun)
+        .join(DocumentVersion, DocumentVersion.id == ApprovalRun.document_version_id)
+        .join(Document, Document.id == DocumentVersion.document_id)
+        .join(Folder, Folder.id == Document.folder_id)
+        .join(ApprovalStage, (ApprovalStage.template_id == ApprovalRun.template_id)
+              & (ApprovalStage.position == ApprovalRun.current_position))
+        .where(Folder.id.in_(folder_ids), Document.deleted_at.is_(None), DocumentVersion.deleted_at.is_(None),
+               DocumentVersion.number == current, ApprovalRun.status == "pending")
+        .order_by(ApprovalRun.started_at, ApprovalRun.id).limit(4)
+    )
+    approval_facts = [Fact(f"Approbation · {title}", f"{order} : étape d’approbation « {stage} » en attente pour « {title} ».",
+                           launch.id, "approvals", folder) for title, folder, stage in pending]
+    if not facts and not approval_facts:
+        return [Fact("Contrôles de la commande",
+                     f"{order} : aucune règle active de complétude consultable ni étape d’approbation en attente.",
+                     launch.id, "completeness")]
+    return [*facts[:5], *approval_facts]

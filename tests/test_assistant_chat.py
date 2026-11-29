@@ -1,0 +1,244 @@
+import json
+from secrets import token_urlsafe
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app import assistant_gemini
+from app.access_models import CollaboratorProfile, LaunchAssignment
+from app.client_models import ClientAccount
+from app.core import SessionLocal, hash_password
+from app.document_search import index_document_version, search_visible_versions
+from app.main import app
+from app.models import Folder, Role, User
+from app.seed_operations_demo import SCENARIOS, seed
+from conftest import reset_database
+
+HEADERS = {"X-Framatex-Request": "1"}
+PASSWORD = token_urlsafe(24)
+
+
+@pytest.fixture(scope="module")
+def demo():
+    reset_database()
+    with SessionLocal() as db:
+        admin_role = db.scalar(select(Role).where(Role.name == "Administrateur")) or Role(name="Administrateur")
+        admin = User(name="Démo Assist", email="assistant-admin@test.example",
+                     password_hash=hash_password(PASSWORD), roles=[admin_role])
+        reader = User(name="Collaborateur rose", email="assistant-reader@test.example",
+                      password_hash=hash_password(PASSWORD))
+        db.add_all([admin, reader])
+        db.add(ClientAccount(client_code="ASSIST-CLIENT", raison_sociale="Client fictif Assist",
+                             nom_contact="Contact fictif", email="assistant-client@test.example",
+                             telephone="", adresse="", pays="FR", password_hash=hash_password(PASSWORD),
+                             status="active"))
+        db.flush()
+        launches = seed(db, admin)
+        db.add(CollaboratorProfile(user_id=reader.id))
+        db.add(LaunchAssignment(user_id=reader.id, launch_id=launches["B"], folder_slug="rose",
+                                actions='["document.read", "controls.read"]', granted_by=admin.id))
+        for folder in db.scalars(select(Folder).where(Folder.launch_id == launches["B"],
+                                                     Folder.slug.in_(["rose", "vert"]))):
+            doc = next(doc for doc in folder.documents if doc.deleted_at is None)
+            index_document_version(db, doc.versions[-1], {
+                "text_excerpt": f"identifiantrecette contenu{folder.slug} " * (15 if folder.slug == "vert" else 1)
+            })
+        db.commit()
+    yield launches
+    reset_database()
+
+
+def login(client, role):
+    result = client.post("/api/auth/login", headers=HEADERS, json={
+        "email": f"assistant-{role}@test.example", "password": PASSWORD,
+    })
+    assert result.status_code == 200
+
+
+def ask(client, text, launch_id=None, conversation=None):
+    return client.post("/api/assistant/chat", headers=HEADERS,
+                       json={"question": text, "launch_id": launch_id, "conversation": conversation})
+
+
+def test_control_facts_and_verified_citations(demo, monkeypatch):
+    monkeypatch.setattr(assistant_gemini, "enabled", lambda: True)
+    sent = []
+
+    def generate(_question, sources):
+        sent.extend(sources)
+        source = next(f for f in sources if "Calcul du besoin" in f["fact"])
+        assert SCENARIOS["B"][0] in source["fact"]
+        return assistant_gemini.GeminiAnswer(citations=[source["id"]])
+
+    monkeypatch.setattr(assistant_gemini, "answer", generate)
+    with TestClient(app) as client:
+        assert ask(client, "Quel est le statut ?").status_code == 401
+        login(client, "admin")
+        assert client.post("/api/assistant/chat", json={"question": "bonjour"}).status_code == 403
+        response = ask(client, f"Qu'est-ce qui bloque la commande {SCENARIOS['B'][0]} ?")
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["mode"] == "gemini"
+        assert "Calcul du besoin" in result["answer"]
+        assert result["citations"][0]["launch_id"] == demo["B"]
+        assert result["citations"][0]["folder"] == "jaune"
+        assert all(set(fact) == {"id", "fact", "topic"} for fact in sent)
+
+
+def test_scope_before_gemini_and_search_limit(demo, monkeypatch):
+    monkeypatch.setattr(assistant_gemini, "enabled", lambda: True)
+    sent = []
+
+    def generate(_question, sources):
+        sent.extend(sources)
+        return assistant_gemini.GeminiAnswer(citations=[sources[-1]["id"]])
+
+    monkeypatch.setattr(assistant_gemini, "answer", generate)
+    with TestClient(app) as client:
+        login(client, "reader")
+        assert ask(client, "Documents ?", demo["C"]).status_code == 404
+        blocked = ask(client, f"Quels documents pour la commande {SCENARIOS['C'][0]} ?")
+        assert blocked.json()["mode"] == "clarification"
+        assert not sent
+        result = ask(client, "Retrouve le document identifiantrecette", demo["B"]).json()
+        assert result["mode"] == "gemini"
+        assert result["citations"][0]["folder"] == "rose"
+        assert "contenurose" in str(sent) and "contenuvert" not in str(sent)
+    with SessionLocal() as db:
+        folder_id = db.scalar(select(Folder.id).where(Folder.launch_id == demo["B"], Folder.slug == "rose"))
+        hits = search_visible_versions(db, [folder_id], ["identifiantrecette"], limit=1)
+        assert len(hits) == 1 and hits[0]["folder"] == "rose"
+
+
+def test_guide_fallback_and_rejected_model_citation(demo, monkeypatch):
+    monkeypatch.setattr(assistant_gemini, "enabled", lambda: True)
+    monkeypatch.setattr(assistant_gemini, "answer",
+                        lambda *_: assistant_gemini.GeminiAnswer(citations=["S999"]))
+    with TestClient(app) as client:
+        login(client, "admin")
+        guide = ask(client, "Où déposer une facture ?", demo["B"]).json()
+        assert guide["mode"] == "guide" and guide["folder"] == "vert"
+        result = ask(client, "Quelles validations sont en attente ?", demo["D"]).json()
+        assert result["mode"] == "local" and "Fiche de prix" in result["answer"]
+        assert "Réponse non vérifiée" not in result["answer"]
+
+
+def test_comparison_and_followup_preserve_all_sections_and_verified_values(demo, monkeypatch):
+    monkeypatch.setattr(assistant_gemini, "enabled", lambda: True)
+    monkeypatch.setattr(assistant_gemini, "answer", lambda _, sources:
+                        assistant_gemini.GeminiAnswer.model_validate(
+                            {"citations": [sources[0]["id"]], "answer": "Montant inventé : 99 999 EUR"}))
+    with TestClient(app) as client:
+        login(client, "admin")
+        question = (f"Compare les commandes {SCENARIOS['B'][0]} et {SCENARIOS['C'][0]}. "
+                    "Quelles pièces manquent, quelles sont les priorités et que faire étape par étape ?")
+        result = ask(client, question).json()
+        assert result["mode"] == "gemini"
+        assert {demo["B"], demo["C"]} <= {source["launch_id"] for source in result["citations"]}
+        for text in ("Calcul du besoin", "Pièce douanière", "Priorités métier", "Étapes à suivre"):
+            assert text in result["answer"]
+        assert "99 999" not in result["answer"]
+        table = next(section for section in result["sections"] if section["comparison"])
+        assert {item["order"]["reference"] for item in table["items"]} == {SCENARIOS["B"][0], SCENARIOS["C"][0]}
+        assert all(item["order"]["status"] == "En cours" and item["order"]["fields"]["Quantité"] == "1800"
+                   for item in table["items"])
+        missing = [item for section in result["sections"] for item in section["items"] if item.get("status") == "missing"]
+        assert {"Calcul du besoin", "Pièce douanière"} <= {item["heading"] for item in missing}
+        assert {item["source_id"] for item in missing} <= {source["id"] for source in result["citations"]}
+        assert any(section["ordered"] for section in result["sections"])
+        follow_up = ask(client, "Et les validations ?", conversation=result["conversation"]).json()
+        assert {demo["B"], demo["C"]} == {source["launch_id"] for source in follow_up["citations"]}
+        second = ask(client, "Et les pièces manquantes de la seconde ?", conversation=result["conversation"]).json()
+        assert {demo["C"]} == {source["launch_id"] for source in second["citations"]}
+        assert "Pièce douanière" in second["answer"] and "Calcul du besoin" not in second["answer"]
+        multi = ask(client, "Quelles pièces manquent, quels documents sont présents ?", demo["B"]).json()
+        assert {"Documents et versions", "Pièces manquantes et validations"} <= {
+            section["title"] for section in multi["sections"]}
+
+
+def test_conversation_is_bound_to_session_and_rechecks_access(demo, monkeypatch):
+    monkeypatch.setattr(assistant_gemini, "enabled", lambda: False)
+    with TestClient(app) as admin, TestClient(app) as reader, TestClient(app) as other_admin:
+        login(admin, "admin")
+        login(other_admin, "admin")
+        login(reader, "reader")
+        memory = ask(admin, "Quels sont les documents ?", demo["C"]).json()["conversation"]
+        for client in (reader, other_admin):
+            result = ask(client, "Et les validations ?", conversation=memory).json()
+            assert result["mode"] == "clarification"
+            assert not result["citations"] and SCENARIOS["C"][0] not in result["answer"]
+        comparison = ask(reader, f"Compare {SCENARIOS['B'][0]} et {SCENARIOS['C'][0]}").json()
+        assert comparison["mode"] == "clarification" and not comparison["citations"]
+        follow = ask(reader, "Livre les contrôles de la commande", demo["B"]).json()["conversation"]
+        with SessionLocal() as db:
+            grant = db.scalar(select(LaunchAssignment).where(LaunchAssignment.launch_id == demo["B"]))
+            grant.actions = "[]"
+            db.commit()
+        try:
+            revoked = ask(reader, "Et les pièces manquantes ?", conversation=follow).json()
+            assert revoked["mode"] == "clarification" and not revoked["citations"]
+        finally:
+            with SessionLocal() as db:
+                grant = db.scalar(select(LaunchAssignment).where(LaunchAssignment.launch_id == demo["B"]))
+                grant.actions = '["document.read", "controls.read"]'
+                db.commit()
+
+
+def test_local_procedure_and_priorities_when_gemini_fails(demo, monkeypatch):
+    monkeypatch.setattr(assistant_gemini, "enabled", lambda: True)
+
+    def unavailable(*_):
+        raise assistant_gemini.GeminiUnavailable()
+
+    monkeypatch.setattr(assistant_gemini, "answer", unavailable)
+    with TestClient(app) as client:
+        login(client, "admin")
+        result = ask(client, "Quelles pièces manquent et comment déposer une facture ?", demo["B"]).json()
+        assert result["mode"] == "local"
+        assert "Calcul du besoin" in result["answer"] and "Guide local" in result["answer"]
+        assert any(source["folder"] == "vert" for source in result["citations"])
+        result = ask(client, "Quelles sont les anomalies et les priorités ?", demo["E"]).json()
+        assert "Anomalies à examiner" in result["answer"] and "Priorités métier" in result["answer"]
+        assert any(source["area"] == "quality" for source in result["citations"])
+
+
+def test_client_session_cannot_use_internal_assistant(demo):
+    with TestClient(app) as client:
+        login_result = client.post("/api/client/login", headers=HEADERS, json={
+            "email": "assistant-client@test.example", "password": PASSWORD,
+        })
+        assert login_result.status_code == 200
+        assert client.get("/api/client/me").status_code == 200
+        assert ask(client, "Quels sont les documents ?", demo["B"]).status_code == 401
+        assert client.post("/api/assistant/guide", headers=HEADERS,
+                           json={"question": "Où déposer une facture ?"}).status_code == 401
+
+
+def test_gemini_sdk_request_and_structured_response(monkeypatch):
+    sdk_client = assistant_gemini.genai.Client
+    received = []
+
+    def respond(request):
+        received.append(request)
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{
+            "text": json.dumps({"citations": ["S1"]}),
+        }]}}]})
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http_client:
+        def client(**kwargs):
+            kwargs["http_options"].httpx_client = http_client
+            return sdk_client(**kwargs)
+
+        monkeypatch.setattr(assistant_gemini.genai, "Client", client)
+        monkeypatch.setenv("GEMINI_API_KEY", token_urlsafe(24))
+        monkeypatch.delenv("FRAMATEX_GEMINI_MODEL", raising=False)
+        result = assistant_gemini.answer("Que manque-t-il ?", [{"id": "S1", "fact": "Une pièce manque."}])
+
+    assert result.citations == ["S1"]
+    assert len(received) == 1
+    assert assistant_gemini.DEFAULT_MODEL + ":generateContent" in received[0].url.path
+    payload = json.loads(received[0].content)
+    assert payload["generationConfig"]["responseMimeType"] == "application/json"
+    assert json.loads(payload["contents"][0]["parts"][0]["text"])["sources"][0]["id"] == "S1"

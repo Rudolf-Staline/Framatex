@@ -465,6 +465,7 @@ function fxIcon(name, cls = 'fx-ico') { return `<svg class="${cls}" viewBox="0 0
 
 // Efface de la mémoire de la page les données chargées pendant la session.
 function fxForgetSession() {
+  resetAssistant();
   for (const key of Object.keys(state)) delete state[key];
   state.me = null;
   overlay.innerHTML = '';

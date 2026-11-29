@@ -229,7 +229,37 @@ captures, `results.json`, `server.log` et un index de consultation.
 - La landing institutionnelle n'était pas fournie et n'a pas été créée.
 - OCR local borné et dépendant de la lisibilité ; aucune mise à jour de valeur métier sans confirmation.
 - Les synthèses et la recherche chargent les données accessibles du prototype en mémoire ; une indexation/pagination SQL sera nécessaire pour un volume industriel important.
-- Aucune intégration ORLI nouvelle, aucune API d'IA, aucun chatbot nouveau. Framatex Assist conserve son guide déterministe existant.
+
+## Framatex Assist avec Gemini
+
+Depuis l’Espace Framatex, ouvrir **Assistant**. Une même question peut porter sur le statut d’une commande, ses documents, les pièces manquantes, les validations, les anomalies et les étapes à suivre. Les comparaisons de deux à trois commandes apparaissent en tableau. Les badges et les étapes numérotées sont accompagnés de liens vers les rubriques ou documents concernés.
+
+Pour une première recette, demander « Compare les dossiers B et C. Quelles pièces manquent et que faire étape par étape ? », puis « Et les pièces manquantes de la seconde ? ». Dans le jeu fictif, le calcul du besoin manque en B et la pièce douanière manque en C. « Où déposer une facture ? » utilise le guide local.
+
+### Parcours d’une question
+
+1. `static/assistant.js` appelle `POST /api/assistant/chat` avec la session interne et l’en-tête `X-Framatex-Request: 1`. La requête peut inclure un identifiant de lancement et un jeton de conversation. Le guide historique reste accessible via `POST /api/assistant/guide`.
+2. `app/assistant_routes.py` vérifie la session et le droit de lecture des lancements. `app/assistant_service.py` collecte les faits à partir des commandes, des contrôles, des priorités et des versions courantes. La recherche dédiée dans `app/document_search.py` limite les candidats aux sous-dossiers autorisés avant le classement et la limite de résultats.
+3. Lorsque Gemini est actif, `app/assistant_gemini.py` envoie depuis le serveur la question et une sélection bornée de faits, qui peut inclure des extraits indexés. Gemini renvoie des identifiants de sources pour ordonner les faits. Framatex vérifie les identifiants, conserve l’ordre métier des priorités et construit lui-même le texte, les badges et les destinations. Si Gemini est désactivé, indisponible ou renvoie des références non vérifiables, les faits et le guide restent utilisables localement.
+4. Le frontend affiche les sections et échappe les textes. La navigation vers une source repasse par les contrôles habituels de la rubrique. Le jeton de conversation est signé, lié à la session interne et expire après 30 minutes. Il mémorise les lancements, thèmes et termes utiles, et les droits sont recalculés à chaque relance.
+
+L’administrateur retrouve les données de son espace interne. Un collaborateur affecté ne voit que les lancements et sous-dossiers autorisés, avec un contrôle distinct du droit de consulter les contrôles métier. Les contrôles comparés portent sur les sous-dossiers consultables en commun. Une session du portail Client n’autorise pas l’accès à Assist interne.
+
+### Configuration locale
+
+Utiliser l’environnement Python et la base PostgreSQL du projet. Le SDK `google-genai` figure dans `requirements.txt`. Framatex Assist utilise l’index PostgreSQL existant et ne requiert pas de migration supplémentaire. Pour préparer les dossiers A à E de la base isolée `framatex_test`, suivre le [guide Windows](WINDOWS_LOCAL.md).
+
+| Variable locale | Usage |
+| --- | --- |
+| `FRAMATEX_ASSIST_GEMINI_ENABLED` | `0` par défaut. Passer à `1` pour activer Gemini. |
+| `GEMINI_API_KEY` | Clé privée à saisir dans le `.env` local, ignoré par Git. L’exemple versionné laisse cette valeur vide. |
+| `FRAMATEX_GEMINI_MODEL` | Modèle configurable. `gemini-3.5-flash-lite` a été validé en recette locale. Le modèle utilisé par défaut est `gemini-3.8-flash`, qui a renvoyé une erreur HTTP 504 lors d’un essai local. |
+
+Redémarrer l’application après modification de ces paramètres. Avec l’installation Windows standard du dépôt, lancer `.\scripts\start_windows.cmd -Demo` depuis sa racine. Effectuer la recette avec des données fictives. Pour des données réelles, le périmètre de transmission doit être validé séparément du droit de lecture dans Framatex.
+
+### Vérifications sans quota Gemini
+
+Sur une base de recette PostgreSQL dédiée, lancer `python -m pytest -q tests/test_assistant_chat.py`. Le SDK est simulé pour cet ensemble de tests. Pour le rendu et l’échappement des textes, lancer `node tests/test_design_019.cjs`. Les scénarios de recette couvrent les droits d’accès, les sources, la comparaison, les relances et le mode local.
 
 ## Inventaire de livraison
 
