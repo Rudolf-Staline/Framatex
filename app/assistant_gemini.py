@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "gemini-3.8-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 _slots = BoundedSemaphore(2)
 
 _INSTRUCTIONS = (
@@ -47,7 +47,7 @@ def answer(question: str, facts: list[dict[str, str]]) -> GeminiAnswer:
         key = os.environ["GEMINI_API_KEY"].strip()
         model = os.getenv("FRAMATEX_GEMINI_MODEL", "").strip() or DEFAULT_MODEL
         thinking = (
-            types.ThinkingConfig(thinking_level="LOW") if model == DEFAULT_MODEL else None
+            types.ThinkingConfig(thinking_level="LOW") if model == "gemini-3.8-flash" else None
         )
         with closing(genai.Client(
             api_key=key, vertexai=False,
