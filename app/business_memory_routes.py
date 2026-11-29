@@ -1,10 +1,7 @@
 """Mémoire métier interne, strictement limitée au sous-dossier autorisé."""
 from __future__ import annotations
 
-import re
-import unicodedata
 from datetime import date
-from difflib import SequenceMatcher
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -17,14 +14,15 @@ from .core import get_current_user, get_db, utcnow
 from .internal_models import BusinessPartner, PartnerAlias, LaunchPartner, ExperienceNote, ExperienceDecision
 from .internal_service import visible_launches
 from .models import DocumentVersion, Launch, User
+from .business_memory_service import (access_scope, cards_for_partner_ids, list_partner_cards,
+                                      normalize_name, recognize, recognize_mentions,
+                                      visible_note_predicate)
 
 router = APIRouter(tags=["Mémoire métier interne"])
 
 
 def norm(value: str) -> str:
-    clean = unicodedata.normalize('NFKD', value.casefold())
-    clean = ''.join(char for char in clean if not unicodedata.combining(char))
-    return ' '.join(re.findall(r'[\w]+', clean, flags=re.UNICODE))
+    return normalize_name(value)
 
 
 FOLDER_SLUGS = ('jaune', 'rose', 'bleu', 'vert')
@@ -87,7 +85,7 @@ def scoped_partner(db, user, row, allowed=None):
         visible_notes = [note for note in notes if note_visible(user, note)]
         # A launch association alone has no folder classification and must not
         # reveal a partner attached only to a confidential workflow.
-        visible_links = [link for link in links if link.launch_id in allowed and visible_notes]
+        visible_links = [link for link in links if link.launch_id in allowed]
     associated = bool(notes or links)
     if associated and not visible_notes and not visible_links:
         return None
@@ -112,8 +110,17 @@ def note_out(db, row):
 
 
 def scoped_notes(db, user, partner_id=None):
-    rows = db.scalars(select(ExperienceNote).order_by(ExperienceNote.created_at.desc())).all()
-    return [r for r in rows if note_visible(user, r) and (partner_id is None or r.partner_id == partner_id)]
+    query = select(ExperienceNote).where(visible_note_predicate(access_scope(db, user)))
+    if partner_id is not None:
+        query = query.where(ExperienceNote.partner_id == partner_id)
+    return db.scalars(query.order_by(ExperienceNote.created_at.desc())).all()
+
+
+def can_manage_partners(user: User, launch_id: str) -> bool:
+    if is_chief(user):
+        return True
+    from .access_control import can
+    return any(can(user, 'document.write', slug, launch_id) for slug in FOLDER_SLUGS)
 
 
 def note_counts(notes):
@@ -127,6 +134,8 @@ class PartnerInput(BaseModel):
     name: str = Field(min_length=2, max_length=180)
     business_reference: str | None = Field(default=None, max_length=100)
     client_account_id: str | None = None
+    launch_id: str | None = None
+    folder_slug: Literal['jaune', 'rose', 'bleu', 'vert'] | None = None
 
 
 class NoteInput(BaseModel):
@@ -161,6 +170,15 @@ class ClientLinkInput(BaseModel):
     client_account_id: str
 
 
+class AliasInput(BaseModel):
+    name: str = Field(min_length=2, max_length=180)
+
+
+class MentionInput(BaseModel):
+    text: str = Field(min_length=2, max_length=2000)
+    launch_id: str
+
+
 @router.get('/api/workspace/partners')
 def partners(q: str = '', party_type: str = '', launch_id: str = '', folder_slug: str = '',
              user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -169,31 +187,32 @@ def partners(q: str = '', party_type: str = '', launch_id: str = '', folder_slug
         must_access(db, user, launch_id)
         if folder_slug not in readable_folders(user, launch_id):
             raise HTTPException(403, 'Accès interdit à ce sous-dossier')
-    needle = norm(q)
-    rows = db.scalars(select(BusinessPartner).order_by(BusinessPartner.name)).all()
-    result = []
-    allowed = visible_ids(db, user)
-    for row in rows:
-        scoped = scoped_partner(db, user, row, allowed)
-        if scoped is None:
-            # Dans le formulaire d'un sous-dossier autorisé, un partenaire
-            # déjà lié à la même commande peut être sélectionné, sans exposer
-            # ses retours ni ceux d'autres rubriques.
-            linked_here = launch_id and db.scalar(select(LaunchPartner.id).where(
-                LaunchPartner.launch_id == launch_id, LaunchPartner.partner_id == row.id))
-            if not linked_here:
-                continue
-            scoped = partner_out(row)
-        if party_type and row.party_type != party_type:
-            continue
-        names = [row.normalized_name] + [a.normalized_name for a in db.scalars(select(PartnerAlias).where(PartnerAlias.partner_id == row.id))]
-        exact = needle and needle in names
-        partial = needle and any(needle in name or name in needle for name in names)
-        similar = needle and any(SequenceMatcher(None, needle, name).ratio() >= .78 for name in names)
-        if needle and not (exact or partial or similar):
-            continue
-        result.append({**scoped, 'match': 'exact' if exact else 'possible' if similar and not partial else 'partial' if partial else None})
-    return result[:30 if needle else 200]
+    if q.strip():
+        return recognize(db, user, q, party_type, limit=30)['candidates']
+    return list_partner_cards(db, user, party_type, 200)
+
+
+@router.get('/api/workspace/partner-recognition')
+def partner_recognition(q: str = Query(min_length=2, max_length=180), party_type: str = '',
+                        launch_id: str = '', folder_slug: str = '', client_account_id: str = '',
+                        limit: int = Query(20, ge=1, le=50),
+                        user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rights(user, db)
+    if party_type and party_type not in {'client', 'fournisseur', 'atelier'}:
+        raise HTTPException(422, 'Type de partenaire invalide')
+    if launch_id:
+        must_access(db, user, launch_id)
+        if folder_slug and folder_slug not in readable_folders(user, launch_id):
+            raise HTTPException(403, 'Accès interdit à ce sous-dossier')
+    return recognize(db, user, q, party_type, client_account_id or None, limit)
+
+
+@router.post('/api/workspace/partner-recognition/mentions')
+def partner_mentions(payload: MentionInput, user: User = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    rights(user, db)
+    must_access(db, user, payload.launch_id)
+    return {'items': recognize_mentions(db, user, payload.text, payload.launch_id)}
 
 
 @router.post('/api/workspace/partners', status_code=201)
@@ -203,6 +222,13 @@ def create_partner(payload: PartnerInput, user: User = Depends(get_current_user)
     normalized = norm(name)
     if len(normalized) < 2:
         raise HTTPException(422, 'Nom requis')
+    if not is_chief(user):
+        if not payload.launch_id or not payload.folder_slug:
+            raise HTTPException(422, 'Commande et sous-dossier requis pour référencer un partenaire')
+        must_access(db, user, payload.launch_id)
+        from .access_control import can
+        if not can(user, 'document.write', payload.folder_slug, payload.launch_id):
+            raise HTTPException(403, 'Droit de modification requis sur ce sous-dossier')
     same = db.scalars(select(BusinessPartner).where(BusinessPartner.party_type == payload.party_type,
                                                        BusinessPartner.normalized_name == normalized)).all()
     if same:
@@ -220,6 +246,8 @@ def create_partner(payload: PartnerInput, user: User = Depends(get_current_user)
                           business_reference=payload.business_reference, client_account_id=payload.client_account_id)
     db.add(row)
     db.flush()
+    if payload.launch_id:
+        db.add(LaunchPartner(launch_id=payload.launch_id, partner_id=row.id))
     # Only exact normalized historical names are linked. Similar names remain for human review.
     for note in db.scalars(select(ExperienceNote).where(ExperienceNote.partner_id.is_(None),
                        ExperienceNote.party_type == row.party_type)):
@@ -229,6 +257,40 @@ def create_partner(payload: PartnerInput, user: User = Depends(get_current_user)
     audit(db, user, 'business.partner.create', 'business_partner', row.id, {'party_type': row.party_type})
     db.commit()
     return partner_out(row)
+
+
+@router.post('/api/workspace/partners/{partner_id}/aliases', status_code=201)
+def create_alias(partner_id: str, payload: AliasInput, user: User = Depends(get_current_user),
+                 db: Session = Depends(get_db)):
+    from .main import admin_only, audit
+    admin_only(user)
+    partner = db.get(BusinessPartner, partner_id)
+    if not partner:
+        raise HTTPException(404, 'Partenaire introuvable')
+    name, normalized = payload.name.strip(), norm(payload.name)
+    if len(normalized) < 2:
+        raise HTTPException(422, 'Alias invalide')
+    conflict = db.scalar(select(BusinessPartner.id).where(
+        BusinessPartner.party_type == partner.party_type,
+        BusinessPartner.id != partner.id,
+        BusinessPartner.normalized_name == normalized))
+    alias_conflict = db.scalar(select(PartnerAlias.id).join(
+        BusinessPartner, BusinessPartner.id == PartnerAlias.partner_id).where(
+        BusinessPartner.party_type == partner.party_type,
+        PartnerAlias.partner_id != partner.id,
+        PartnerAlias.normalized_name == normalized))
+    if conflict or alias_conflict:
+        raise HTTPException(409, 'Cet alias identifie déjà une autre fiche du même type')
+    existing = db.scalar(select(PartnerAlias).where(
+        PartnerAlias.partner_id == partner.id, PartnerAlias.normalized_name == normalized))
+    if existing:
+        return {'id': existing.id, 'name': existing.name, 'normalized_name': existing.normalized_name}
+    alias = PartnerAlias(partner_id=partner.id, name=name, normalized_name=normalized)
+    db.add(alias); db.flush()
+    audit(db, user, 'business.partner.alias.create', 'business_partner', partner.id,
+          {'alias_id': alias.id, 'name': alias.name})
+    db.commit()
+    return {'id': alias.id, 'name': alias.name, 'normalized_name': alias.normalized_name}
 
 
 @router.get('/api/workspace/partners/{partner_id}')
@@ -274,6 +336,8 @@ def link_client_account(partner_id: str, payload: ClientLinkInput,
 def link_partner(launch_id: str, payload: LinkInput, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     rights(user, db)
     must_access(db, user, launch_id)
+    if not can_manage_partners(user, launch_id):
+        raise HTTPException(403, 'Droit de modification requis sur cette commande')
     row = db.get(BusinessPartner, payload.partner_id)
     if not row or scoped_partner(db, user, row) is None:
         raise HTTPException(404, 'Partenaire introuvable')
@@ -288,11 +352,33 @@ def link_partner(launch_id: str, payload: LinkInput, user: User = Depends(get_cu
     return partner_out(row)
 
 
+@router.delete('/api/launches/{launch_id}/partners/{partner_id}', status_code=204)
+def unlink_partner(launch_id: str, partner_id: str, user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    rights(user, db)
+    must_access(db, user, launch_id)
+    if not can_manage_partners(user, launch_id):
+        raise HTTPException(403, 'Droit de modification requis sur cette commande')
+    link = db.scalar(select(LaunchPartner).where(
+        LaunchPartner.launch_id == launch_id, LaunchPartner.partner_id == partner_id))
+    if not link:
+        raise HTTPException(404, 'Association introuvable')
+    db.delete(link)
+    from .main import audit
+    audit(db, user, 'business.partner.unlink', 'launch', launch_id, {'partner_id': partner_id})
+    db.commit()
+
+
 @router.get('/api/launches/{launch_id}/partners')
-def launch_partners(launch_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def launch_partners(launch_id: str, include_memory: bool = True,
+                    user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     rights(user, db)
     must_access(db, user, launch_id)
     links = db.scalars(select(LaunchPartner).where(LaunchPartner.launch_id == launch_id)).all()
+    if include_memory:
+        cards = cards_for_partner_ids(db, user, [link.partner_id for link in links])
+        manageable = can_manage_partners(user, launch_id)
+        return [{**card, 'can_unlink': manageable} for card in cards]
     return [scoped for link in links if (scoped := scoped_partner(db, user, db.get(BusinessPartner, link.partner_id))) is not None]
 
 

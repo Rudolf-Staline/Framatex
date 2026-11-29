@@ -105,10 +105,10 @@ assert(run(`DASH_KPIS.todo.map(k => k[0]).includes('duplicate_documents')`));
 for (const file of fs.readdirSync('static').filter(f => f.endsWith('.js')))
   assert(!/[Vv]ersion 0\.\d+/.test(fs.readFileSync(`static/${file}`, 'utf8')), file);
 
-// 7. Espace Client : 4 entrées de menu, onglets Documents sur les routes existantes.
+// 7. Espace Client : navigation centralisée, dont les notifications, et onglets Documents existants.
 const client = fs.readFileSync('static/client/client.js', 'utf8');
 const nav = client.slice(client.indexOf('const NAV = ['), client.indexOf('];', client.indexOf('const NAV = [')));
-assert.deepEqual([...nav.matchAll(/label: '([^']+)'/g)].map(m => m[1]), ['Mes demandes', 'Nouvelle demande', 'Documents', 'Mon compte']);
+assert.deepEqual([...nav.matchAll(/label: '([^']+)'/g)].map(m => m[1]), ['Mes demandes', 'Nouvelle demande', 'Documents', 'Notifications', 'Mon compte']);
 for (const route of ['#/documents-demandes', '#/documents-transmis', '#/documents']) assert(client.includes(`href: '${route}'`), route);
 
 // 8. Landing : ordre demandé et mouvement réduit respecté.

@@ -1,5 +1,6 @@
 """Mémoire métier : identité stable, visibilité des dossiers et historique conservé."""
 import uuid
+import time
 from datetime import date
 
 import pytest
@@ -9,7 +10,7 @@ from sqlalchemy import select
 from app.core import SessionLocal, hash_password
 from app.main import app
 from app.models import Role, RolePermission, User
-from app.internal_models import ExperienceNote
+from app.internal_models import BusinessPartner, ExperienceNote
 
 H = {'X-Framatex-Request': '1'}
 PASSWORD = 'BusinessMemoryRecipe2026!'
@@ -25,16 +26,21 @@ def setup():
                 role = Role(name='Administrateur'); db.add(role)
             worker_role = Role(name='Mémoire limitée ' + suffix, grants=[RolePermission(action='launch.read'),
                 RolePermission(action='document.read', folder_slug='jaune'), RolePermission(action='document.write', folder_slug='jaune')])
+            reader_role = Role(name='Mémoire lecture ' + suffix, grants=[RolePermission(action='launch.read'),
+                RolePermission(action='document.read', folder_slug='jaune')])
             admin_user = User(email=f'bm-admin-{suffix}@example.test', name='Admin mémoire',
                 password_hash=hash_password(PASSWORD), roles=[role])
             worker = User(email=f'bm-worker-{suffix}@example.test', name='Collaborateur mémoire',
                 password_hash=hash_password(PASSWORD), roles=[worker_role])
-            db.add_all([admin_user, worker]); db.commit()
+            reader = User(email=f'bm-reader-{suffix}@example.test', name='Lecteur mémoire',
+                password_hash=hash_password(PASSWORD), roles=[reader_role])
+            db.add_all([admin_user, worker, reader]); db.commit()
         assert admin.post('/api/auth/login', headers=H, json={'email': admin_user.email, 'password': PASSWORD}).status_code == 200
         launch = admin.post('/api/launches', headers=H, json={'name': 'Commande mémoire ' + suffix}).json()
         other = admin.post('/api/launches', headers=H, json={'name': 'Commande privée ' + suffix}).json()
         assert admin.put(f"/api/launches/{other['id']}/access", headers=H, json={'restricted': True}).status_code == 200
-        yield {'admin': admin, 'launch': launch, 'other': other, 'worker_email': worker.email, 'suffix': suffix}
+        yield {'admin': admin, 'launch': launch, 'other': other, 'worker_email': worker.email,
+               'reader_email': reader.email, 'suffix': suffix}
 
 
 def test_partner_unique_lookup_legacy_and_note_flow(setup):
@@ -95,6 +101,98 @@ def test_internal_only_and_persistence(setup):
     assert api.get(f"/api/workspace/partners/{partner['id']}").json()['counts']['documentaire'] >= 1
 
 
+def test_proactive_recognition_alias_typo_and_immediate_refresh(setup):
+    api, partner = setup['admin'], setup['partner']
+    suffix = setup['suffix']
+    alias = api.post(f"/api/workspace/partners/{partner['id']}/aliases", headers=H,
+                     json={'name': 'Atlas-Textile ' + suffix})
+    assert alias.status_code == 201, alias.text
+    for query, match in ((('  TISSAGE   ATLAS ' + suffix), 'exact'),
+                         (('atlas textile ' + suffix), 'alias')):
+        report = api.get('/api/workspace/partner-recognition', params={
+            'q': query, 'party_type': 'fournisseur'}).json()
+        assert report['status'] == 'recognized'
+        assert report['recognized']['id'] == partner['id']
+        assert report['recognized']['match'] == match
+        assert report['recognized']['memory']['total'] >= 3
+        assert any(item['body'] for item in report['recognized']['memory']['latest'])
+
+    approximate = api.get('/api/workspace/partner-recognition', params={
+        'q': 'Tisage Atla ' + suffix, 'party_type': 'fournisseur'}).json()
+    assert approximate['status'] == 'confirmation_required'
+    assert approximate['recognized'] is None
+    assert any(item['id'] == partner['id'] and item['confirmation_required'] for item in approximate['candidates'])
+
+    before = api.get('/api/workspace/partner-recognition', params={
+        'q': 'Atlas Textile ' + suffix, 'party_type': 'fournisseur'}).json()['recognized']['memory']['total']
+    body = 'Nouveau retour immédiatement disponible dans la reconnaissance.'
+    created = api.post('/api/workspace/business-memory', headers=H, json={
+        'partner_id': partner['id'], 'launch_id': setup['launch']['id'], 'folder_slug': 'jaune',
+        'category': 'communication', 'event_date': '2026-11-20', 'body': body,
+        'importance': 'surveiller', 'status': 'open'})
+    assert created.status_code == 201, created.text
+    refreshed = api.get('/api/workspace/partner-recognition', params={
+        'q': 'Atlas Textile ' + suffix, 'party_type': 'fournisseur'}).json()['recognized']
+    assert refreshed['memory']['total'] == before + 1
+    assert any(item['body'] == body for item in refreshed['memory']['latest'])
+
+
+def test_multiple_partners_unlink_and_mentions_do_not_create_links(setup):
+    api, launch_id, first = setup['admin'], setup['launch']['id'], setup['partner']
+    second = api.post('/api/workspace/partners', headers=H, json={
+        'party_type': 'fournisseur', 'name': 'Atlas Accessoires ' + setup['suffix'],
+        'business_reference': 'FOUR-' + setup['suffix']}).json()
+    workshop = api.post('/api/workspace/partners', headers=H, json={
+        'party_type': 'atelier', 'name': 'Atelier Coupe ' + setup['suffix']}).json()
+    for partner in (second, workshop):
+        assert api.post(f'/api/launches/{launch_id}/partners', headers=H,
+                        json={'partner_id': partner['id']}).status_code == 201
+    cards = api.get(f'/api/launches/{launch_id}/partners').json()
+    assert {first['id'], second['id'], workshop['id']} <= {row['id'] for row in cards}
+    assert all('memory' in row for row in cards)
+
+    mentions = api.post('/api/workspace/partner-recognition/mentions', headers=H, json={
+        'launch_id': launch_id,
+        'text': f"Confirmer avec Atlas Accessoires {setup['suffix']} avant validation."})
+    assert mentions.status_code == 200
+    assert [row['id'] for row in mentions.json()['items']] == [second['id']]
+    before = {row['id'] for row in api.get(f'/api/launches/{launch_id}/partners').json()}
+    assert before == {row['id'] for row in api.get(f'/api/launches/{launch_id}/partners').json()}
+
+    removed = api.delete(f"/api/launches/{launch_id}/partners/{second['id']}", headers=H)
+    assert removed.status_code == 204
+    assert second['id'] not in {row['id'] for row in api.get(f'/api/launches/{launch_id}/partners').json()}
+    assert api.get(f"/api/workspace/partners/{second['id']}").status_code == 200
+
+
+def test_business_reference_is_an_exact_recognition_key(setup):
+    api = setup['admin']
+    partner = api.post('/api/workspace/partners', headers=H, json={
+        'party_type': 'atelier', 'name': 'Façon Moderne ' + setup['suffix'],
+        'business_reference': 'AT-' + setup['suffix']}).json()
+    report = api.get('/api/workspace/partner-recognition', params={
+        'q': 'AT-' + setup['suffix'], 'party_type': 'atelier'}).json()
+    assert report['status'] == 'recognized'
+    assert report['recognized']['id'] == partner['id']
+    assert report['recognized']['match'] == 'reference'
+
+
+def test_recognition_is_bounded_with_partner_volume(setup):
+    suffix = setup['suffix']
+    with SessionLocal() as db:
+        db.add_all([BusinessPartner(party_type='fournisseur', name=f'Volume Partner {suffix} {index}',
+                                    normalized_name=f'volume partner {suffix} {index}')
+                    for index in range(600)])
+        db.commit()
+    started = time.perf_counter()
+    report = setup['admin'].get('/api/workspace/partner-recognition', params={
+        'q': f'Volume Partner {suffix} 377', 'party_type': 'fournisseur'}).json()
+    elapsed = time.perf_counter() - started
+    assert elapsed < 3
+    assert len(report['candidates']) <= 20
+    assert report['recognized']['name'] == f'Volume Partner {suffix} 377'
+
+
 def test_restricted_launch_notes_are_not_in_memory_results(setup):
     admin, hidden = setup['admin'], setup['other']['id']
     partner = setup['partner']
@@ -120,6 +218,31 @@ def test_restricted_launch_notes_are_not_in_memory_results(setup):
         assert all(row['id'] != secret.json()['id'] for row in detail['notes'])
         assert worker.get(f"/api/workspace/partners/{private_partner['id']}").status_code == 404
         assert all(row['id'] != private_partner['id'] for row in worker.get('/api/workspace/partners').json())
+        recognition = worker.get('/api/workspace/partner-recognition', params={
+            'q': private_partner['name'], 'party_type': 'atelier'}).json()
+        assert private_partner['id'] not in {row['id'] for row in recognition['candidates']}
+        assert all(row['name'] != private_partner['name'] for row in recognition['candidates'])
+        mentions = worker.post('/api/workspace/partner-recognition/mentions', headers=H, json={
+            'launch_id': setup['launch']['id'],
+            'text': f"Échange avec {private_partner['name']} sur un point confidentiel."})
+        assert mentions.status_code == 200 and mentions.json()['items'] == []
+
+
+def test_read_only_memory_access_cannot_change_launch_partners(setup):
+    with TestClient(app) as reader:
+        assert reader.post('/api/auth/login', headers=H, json={
+            'email': setup['reader_email'], 'password': PASSWORD}).status_code == 200
+        partner = setup['partner']
+        recognized = reader.get('/api/workspace/partner-recognition', params={
+            'q': partner['name'], 'party_type': 'fournisseur'}).json()['recognized']
+        assert recognized['id'] == partner['id']
+        launch_id = setup['launch']['id']
+        assert reader.post(f'/api/launches/{launch_id}/partners', headers=H,
+            json={'partner_id': partner['id']}).status_code == 403
+        assert reader.delete(f'/api/launches/{launch_id}/partners/{partner["id"]}', headers=H).status_code == 403
+        assert reader.post('/api/workspace/partners', headers=H, json={
+            'party_type': 'fournisseur', 'name': 'Création interdite ' + setup['suffix'],
+            'launch_id': launch_id, 'folder_slug': 'jaune'}).status_code == 403
 
 
 def test_legacy_migration_preserves_note_and_allows_general_note(tmp_path, monkeypatch):
@@ -175,6 +298,11 @@ def test_client_account_mapping_is_explicit_and_client_cannot_read_memory(setup)
         assert linked.status_code == 200 and linked.json()['client_account_id'] == account_id
         assert admin.post(f"/api/workspace/partners/{existing.json()['id']}/client-account",
             headers=H, json={'client_account_id':account_id}).status_code == 200
+        recognized = admin.get('/api/workspace/partner-recognition', params={
+            'q': name, 'party_type': 'client', 'client_account_id': account_id}).json()
+        assert recognized['status'] == 'recognized'
+        assert recognized['recognized']['id'] == existing.json()['id']
+        assert recognized['recognized']['match'] == 'client_account'
         assert client.post('/api/client/login', headers=H,
             json={'email':account.json()['email'],'password':PASSWORD}).status_code == 200
         assert client.get('/api/workspace/business-memory').status_code == 401

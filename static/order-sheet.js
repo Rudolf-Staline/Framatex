@@ -74,6 +74,7 @@ openNewLaunch = function() {
     button.disabled = true;
     try {
       const created = await api('/api/order-sheets', {method: 'POST', body: JSON.stringify(values), headers: {'Idempotency-Key': event.target.dataset.idempotencyKey}});
+      if (typeof globalThis.bmAssociatePending === 'function') await globalThis.bmAssociatePending(created.id, event.target);
       closeModal(); toast('Dossier Jaune créé avec sa fiche commande.');
       await openLaunch(created.id, 'jaune');
     } catch (error) { button.disabled = false; overlay.querySelector('#sheet-error').innerHTML = `<div class="error">${e(error.message)}</div>`; }
@@ -98,11 +99,15 @@ async function sheetEdit(launchId) {
     const values = sheetRead(overlay, Boolean(clients));
     const changed = Object.fromEntries(Object.entries(values).filter(([key, value]) => (sheet.values[key] ?? null) !== value));
     if (!changed.name && 'name' in changed) { overlay.querySelector('#sheet-error').innerHTML = '<div class="error">Le nom de la commande est obligatoire.</div>'; return; }
-    if (!Object.keys(changed).length) { closeModal(); toast('Aucune modification.'); return; }
+    const partnerChanges = typeof globalThis.bmHasPending === 'function' && globalThis.bmHasPending(event.target);
+    if (!Object.keys(changed).length && !partnerChanges) { closeModal(); toast('Aucune modification.'); return; }
     button.disabled = true;
     try {
-      const result = await api(`/api/launches/${launchId}/sheet`, {method: 'PATCH', body: JSON.stringify(changed)});
-      closeModal(); toast(`Fiche enregistrée (${Object.keys(result.changes).length} modification${Object.keys(result.changes).length > 1 ? 's' : ''}).`);
+      const result = Object.keys(changed).length
+        ? await api(`/api/launches/${launchId}/sheet`, {method: 'PATCH', body: JSON.stringify(changed)})
+        : {changes: {}};
+      if (typeof globalThis.bmAssociatePending === 'function') await globalThis.bmAssociatePending(launchId, event.target);
+      closeModal(); toast(partnerChanges && !Object.keys(result.changes).length ? 'Partenaires associés.' : `Fiche enregistrée (${Object.keys(result.changes).length} modification${Object.keys(result.changes).length > 1 ? 's' : ''}).`);
       await openLaunch(launchId, state.folder);
     } catch (error) { button.disabled = false; overlay.querySelector('#sheet-error').innerHTML = `<div class="error">${e(error.message)}</div>`; }
   };
