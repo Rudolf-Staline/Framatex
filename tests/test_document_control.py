@@ -46,7 +46,8 @@ def test_pdf_workflow_review_memory_and_rights(monkeypatch):
     from app.intake import tesseract_diagnostics
     from app.migrate import migrate
 
-    assert tesseract_diagnostics()['available'], 'Configurer Tesseract pour la recette du PDF tourné'
+    ocr = tesseract_diagnostics()
+    assert ocr['available'], f"Tesseract requis pour la recette du PDF tourné : {ocr['message']}"
     migrate()  # Some integration modules intentionally drop their schema on teardown.
     suffix, password = secrets.token_hex(6), secrets.token_urlsafe(22)
     admin_email, restricted_email = f'doc-admin-{suffix}@example.test', f'doc-user-{suffix}@example.test'
