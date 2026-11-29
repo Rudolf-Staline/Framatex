@@ -43,7 +43,7 @@ function assistantComparison(section,sources){
 function assistantAnswerItems(section,sources){
  const tag=section.ordered?'ol':'ul';
  const items=section.items.map(item=>{
-  const link=assistantSourceButton(sources.get(item.source_id));
+  const link=assistantSourceButton(sources.get(item.source_id), sources.get(item.source_id)?.entry.note_id ? "Ouvrir la note" : null);
   const badge=Object.hasOwn(ASSISTANT_BADGES,item.status)?ASSISTANT_BADGES[item.status]:null;
   if(!badge)return `<li><p>${e(item.text)}</p>${link}</li>`;
   return `<li><div class="assistant-finding"><div class="assistant-finding-head"><strong>${e(item.heading)}</strong><span class="assistant-status" data-status="${e(item.status)}">${e(badge)}</span></div><p>${e(item.detail||item.text)}</p>${link}</div></li>`;
@@ -68,7 +68,11 @@ function bindGuideNavigation(bubble,response){
   button.addEventListener('click',async()=>{try{
    const source=response.citations?.[button.dataset.assistantSource];
    const target=source||response;
-   if(target.launch_id&&(source||target.destination==='detail')){
+   if(source?.note_id){
+    const note=await api('/api/workspace/business-memory/'+encodeURIComponent(source.note_id));
+    modal('Note de mémoire métier',bmNoteCard(note),true);
+    bmBindNotes(overlay,()=>Promise.resolve());
+   }else if(target.launch_id&&(source||target.destination==='detail')){
     await openLaunch(target.launch_id,target.folder||state.folder);
     if(source?.document_id)openVersions(source.document_id);
     else focusWorkspaceArea(target.area);
@@ -78,7 +82,7 @@ function bindGuideNavigation(bubble,response){
 }
 function paintAssistantThread(revealResponse=false){
  const area=app.querySelector('#assistant-thread');if(!area)return;
- area.innerHTML=`<div class="assistant-msg assistant-msg-bot"><span class="assistant-msg-avatar">${icon('layers')}</span><div class="assistant-bubble"><strong>Bonjour !</strong><p>Je peux vous guider dans Framatex, retrouver une rubrique ou expliquer une procédure. Que souhaitez-vous faire ?</p></div></div>`+assistantThread.map(item=>guideMessage(item.kind,item.text,item.response)).join('');
+ area.innerHTML=`<div class="assistant-msg assistant-msg-bot"><span class="assistant-msg-avatar">${icon('layers')}</span><div class="assistant-bubble"><strong>Bonjour !</strong><p>Je peux vous guider dans Framatex, retrouver une rubrique, expliquer une procédure ou consulter la mémoire métier. Que souhaitez-vous faire ?</p></div></div>`+assistantThread.map(item=>guideMessage(item.kind,item.text,item.response)).join('');
  area.querySelectorAll('.assistant-msg').forEach((message,index)=>{
   const response=assistantThread[index-1]?.response;
   if(response)bindGuideNavigation(message,response);

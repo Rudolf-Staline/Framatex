@@ -11,6 +11,7 @@ from app.access_models import CollaboratorProfile, LaunchAssignment
 from app.client_models import ClientAccount
 from app.core import SessionLocal, hash_password
 from app.document_search import index_document_version, search_visible_versions
+from app.internal_models import BusinessPartner, ExperienceNote
 from app.main import app
 from app.models import Folder, Role, User
 from app.seed_operations_demo import SCENARIOS, seed
@@ -261,3 +262,32 @@ def test_gemini_sdk_request_and_structured_response(monkeypatch):
     payload = json.loads(received[0].content)
     assert payload["generationConfig"]["responseMimeType"] == "application/json"
     assert json.loads(payload["contents"][0]["parts"][0]["text"])["sources"][0]["id"] == "S1"
+
+
+def test_memory_answers_and_source_permissions(demo, monkeypatch):
+    def forbidden(*args):
+        pytest.fail("Memory notes must stay on the Framatex server")
+
+    monkeypatch.setattr(assistant_gemini, "enabled", lambda: True)
+    monkeypatch.setattr(assistant_gemini, "answer", forbidden)
+    with SessionLocal() as db:
+        author = db.scalar(select(User).where(User.email == "assistant-admin@test.example"))
+        partner = BusinessPartner(name="Fibres Recette", normalized_name="fibres recette", party_type="fournisseur")
+        db.add(partner)
+        db.flush()
+        for folder, body in (("rose", "Écart public pour le lecteur rose."), ("vert", "Détail réservé au dossier vert.")):
+            db.add(ExperienceNote(launch_id=demo["B"], folder_slug=folder, partner_id=partner.id,
+                                  party_type="fournisseur", party_name=partner.name, category="qualite",
+                                  body=body, recommendation="Contrôler le lot reçu.", author_id=author.id))
+        db.commit()
+    with TestClient(app) as client:
+        login(client, "reader")
+        result = ask(client, "Quels incidents de qualité avons-nous eus avec le fournisseur Fibres Recette ?").json()
+        assert result["mode"] == "local"
+        assert "Écart public" in result["answer"] and "Détail réservé" not in result["answer"]
+        assert "Contrôler le lot reçu" in result["answer"]
+        assert len(result["citations"]) == 1
+        note_id = result["citations"][0]["note_id"]
+        assert client.get(f"/api/workspace/business-memory/{note_id}").status_code == 200
+        answer = ask(client, "Quelles recommandations appliquer avec ce fournisseur ?", demo["B"]).json()
+        assert "Contrôler le lot reçu" in answer["answer"]

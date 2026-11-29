@@ -13,7 +13,7 @@ from .access_control import can
 from .approval_models import ApprovalRun, ApprovalStage
 from .completeness import evaluate
 from .document_search import search_visible_versions
-from .internal_models import LaunchOperations
+from .internal_models import BusinessPartner, LaunchOperations, PartnerAlias
 from .internal_service import visible_launches
 from .models import Document, DocumentVersion, Folder
 
@@ -23,7 +23,19 @@ _CONTROL_WORDS = re.compile(r"\b(control\w*|manqu\w*|valid\w*|approuv\w*|approba
 _ORDER_WORDS = re.compile(r"\b(reference|commande\w*|lancement\w*|dossier\w*|statut\w*|etat|phase\w*|avancement|"
                           r"quantit\w*|article\w*|atelier\w*|livr(?:e|ee|es|ees)|date souhaitee)\b")
 _ORDER_LIST = re.compile(r"\b(liste|lister|quelles|quels|affiche|montre|voir)\b.*\b(commandes|lancements|dossiers)\b")
+_MEMORY_WORDS = re.compile(
+    r"\b(memoire metier|historique (?:du fournisseur|du client|de l.atelier|avec)|retours? d.experience|incidents?|recommandations?|"
+    r"points? de vigilance|antecedents?)\b"
+)
+_MEMORY_PARTY = re.compile(r"\b(?:ce|cet|cette|le|la|du|des|les)\s+(fournisseur|atelier|client)s?\b")
+_MEMORY_CATEGORIES = {
+    "qualite": r"qualite|non.conformites?",
+    "retard": r"retards?",
+    "documentaire": r"problemes? documentaires?",
+    "incident": r"incidents?",
+}
 _TOPICS = {
+    "memory": ("Mémoire métier", _MEMORY_WORDS),
     "overview": ("Commandes et avancement", _ORDER_WORDS),
     "completeness": ("Pièces manquantes et validations", _CONTROL_WORDS),
     "documents": ("Documents et versions", _DOCUMENT_WORDS),
@@ -58,7 +70,7 @@ _REQUIREMENT_STATUS = {
 class Fact:
     label: str
     text: str
-    launch_id: str
+    launch_id: str | None
     area: str | None = None
     folder: str | None = None
     document_id: str | None = None
@@ -67,11 +79,12 @@ class Fact:
     status: str | None = None
     detail: str | None = None
     order: dict | None = None
+    note_id: str | None = None
 
     def citation(self, identifier: str) -> dict[str, str | None]:
         return {"id": identifier, "label": self.label, "launch_id": self.launch_id,
                 "area": self.area, "folder": self.folder, "document_id": self.document_id,
-                "destination": self.destination}
+                "destination": self.destination, **({"note_id": self.note_id} if self.note_id else {})}
 
 
 @dataclass(frozen=True)
@@ -139,6 +152,10 @@ def retrieve(db, user, question: str, launch_id: str | None, context: Conversati
     procedures = [clause for clause in clauses if is_procedure(clause)]
     business = [clause for clause in clauses if clause not in procedures]
     topics = {topic for clause in business for topic in clause_topics(clause)}
+    if topics == {"memory", "overview"} and not re.search(
+        r"\b(statut|avancement|quantite|phase|date souhaitee)\b", phrase
+    ):
+        topics.discard("overview")
     compare = bool(_COMPARE.search(phrase)) or len(named) >= 2
     complete = bool(_ALL.search(phrase))
     steps = bool(_STEPS.search(phrase))
@@ -170,7 +187,7 @@ def retrieve(db, user, question: str, launch_id: str | None, context: Conversati
         return Retrieval([], context, "Indiquez au moins deux références de commandes consultables pour les comparer.")
     focus = [allowed[item] for item in selected]
 
-    if complete or compare:
+    if compare or (complete and "memory" not in topics):
         topics.update(("overview", "completeness", "anomalies", "priorities"))
     if not topics and not procedures and focus:
         topics.update(context.topics or ("overview",))
@@ -181,11 +198,11 @@ def retrieve(db, user, question: str, launch_id: str | None, context: Conversati
         r"\b(reference|statut|etat|avancement|quantit\w*|phase|article\w*|atelier\w*|livr(?:e|ee|es|ees)|date souhaitee)\b", phrase
     ):
         topics.discard("overview")
-    if not focus and "completeness" in topics:
+    if not focus and "completeness" in topics and "memory" not in topics:
         return Retrieval([], context, "Indiquez la référence de la commande pour vérifier ses contrôles, pièces et validations.")
     if not focus and topics == {"overview"} and not _ORDER_LIST.search(phrase):
         return Retrieval([], context, "Indiquez la référence de la commande ou ouvrez son dossier.")
-    if not focus and topics and not launches:
+    if not focus and topics - {"memory"} and not launches:
         return Retrieval([], context, "Aucune commande consultable.")
     if not topics and not procedures:
         return Retrieval([], context)
@@ -201,6 +218,8 @@ def retrieve(db, user, question: str, launch_id: str | None, context: Conversati
         if can(user, "document.read", folder.slug, folder.launch_id):
             readable[folder.launch_id].append(folder)
     sections = assemble_sections(db, user, focus, scoped, readable, topics, terms, len(focus) > 1, history=history)
+    if "memory" in topics:
+        sections.append(memory_section(db, user, phrase, focus, restrict_to_launches=bool(named)))
     if procedures:
         from .workspace_routes import GuideRequest, guide
         for clause in procedures[:3]:
@@ -217,6 +236,58 @@ def retrieve(db, user, question: str, launch_id: str | None, context: Conversati
         if instructions:
             sections.append(Section("Étapes à suivre", instructions, ordered=True))
     return Retrieval(sections, Conversation(tuple(selected), tuple(topic for topic in _TOPICS if topic in topics), terms))
+
+
+def memory_section(db, user, phrase: str, focus, *, restrict_to_launches: bool) -> Section:
+    from .business_memory_routes import scoped_notes
+
+    title = _TOPICS["memory"][0]
+    party = _MEMORY_PARTY.search(phrase)
+    party_type = party[1] if party else None
+    notes = scoped_notes(db, user)
+    visible_partners = {note.partner_id for note in notes if note.partner_id}
+    partners = db.scalars(select(BusinessPartner).where(BusinessPartner.id.in_(visible_partners))).all()
+    aliases = db.scalars(select(PartnerAlias).where(PartnerAlias.partner_id.in_(visible_partners))).all()
+    names = [(p.id, name) for p in partners for name in (p.name, p.business_reference) if name]
+    names.extend((alias.partner_id, alias.name) for alias in aliases)
+    matches = set()
+    for partner_id, name in names:
+        key = fold(name).removeprefix("demo · ").strip()
+        if key and re.search(r"(?<!\w)" + re.escape(key) + r"(?!\w)", phrase):
+            matches.add(partner_id)
+    if party_type:
+        matches &= {p.id for p in partners if p.party_type == party_type}
+    if len(matches) > 1:
+        return Section(title, [], note="Plusieurs partenaires correspondent. Indiquez un nom ou une référence plus précise.")
+    if not matches and not focus:
+        return Section(title, [], note="Indiquez un partenaire identifiable ou la référence d’une commande consultable.")
+    focus_ids = {launch.id for launch in focus}
+    category = next((name for name, pattern in _MEMORY_CATEGORIES.items()
+                     if re.search(r"\b(?:" + pattern + r")\b", phrase)), None)
+    status = ("open" if re.search(r"\b(ouverts?|ouvertes?|en cours|non resolus?)\b", phrase)
+              else "resolved" if re.search(r"\b(resolus?|resolues?|clotures?)\b", phrase) else None)
+    recommendations = bool(re.search(r"\brecommandations?\b", phrase))
+    selected = [note for note in notes
+                if (note.partner_id in matches if matches else note.launch_id in focus_ids)
+                and (not restrict_to_launches or note.launch_id in focus_ids)
+                and (party_type is None or note.party_type == party_type)
+                and (category is None or note.category == category)
+                and (status is None or note.status == status)
+                and (not recommendations or note.recommendation or note.category == "recommandation")]
+    selected.sort(key=lambda note: (note.event_date or note.created_at.date(), note.created_at), reverse=True)
+    facts = []
+    for note in selected[:6]:
+        day = note.event_date or note.created_at.date()
+        state = "Résolu" if note.status == "resolved" else "Ouvert"
+        label = f"{note.party_name} · {day:%d/%m/%Y}"
+        detail = f"{label} · {note.category.capitalize()} · {state} · {note.importance.capitalize()}. {note.body}"
+        if note.recommendation:
+            detail += f" Recommandation : {note.recommendation}"
+        facts.append(Fact(label, detail, note.launch_id, folder=note.folder_slug, note_id=note.id))
+    note = (f"{len(selected)} note(s) correspondante(s), les six plus récentes au maximum."
+            if facts else "Aucune note consultable ne correspond à ces critères.")
+    # The existing renderer keeps ordered sections out of Gemini's input.
+    return Section(title, facts, ordered=True, note=note)
 
 
 def clause_topics(clause: str) -> set[str]:
