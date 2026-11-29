@@ -28,6 +28,10 @@ _MEMORY_WORDS = re.compile(
     r"points? de vigilance|antecedents?)\b"
 )
 _MEMORY_PARTY = re.compile(r"\b(?:ce|cet|cette|le|la|du|des|les)\s+(fournisseur|atelier|client)s?\b")
+_COLLECTIVE_PROBLEMS = re.compile(
+    r"\b(?:problemes?|difficultes?|incidents?|retards?|non.conformites?)\b.*"
+    r"\b(?:les|des|nos|differents|plusieurs)\s+(?:differents?\s+)?(fournisseurs|clients|ateliers)\b"
+)
 _MEMORY_CATEGORIES = {
     "qualite": r"qualite|non.conformites?",
     "retard": r"retards?",
@@ -174,6 +178,8 @@ def retrieve(db, user, question: str, launch_id: str | None, context: Conversati
         r"\b(statut|avancement|quantite|phase|date souhaitee)\b", phrase
     ):
         topics.discard("overview")
+    if _COLLECTIVE_PROBLEMS.search(phrase):
+        topics.add("memory")
     compare = bool(_COMPARE.search(phrase)) or len(named) >= 2
     complete = bool(_ALL.search(phrase))
     steps = bool(_STEPS.search(phrase))
@@ -296,7 +302,8 @@ def memory_section(db, user, phrase: str, focus, *, restrict_to_launches: bool) 
 
     title = _TOPICS["memory"][0]
     party = _MEMORY_PARTY.search(phrase)
-    party_type = party[1] if party else None
+    collective = _COLLECTIVE_PROBLEMS.search(phrase)
+    party_type = collective[1][:-1] if collective else party[1] if party else None
     notes = scoped_notes(db, user)
     visible_partners = {note.partner_id for note in notes if note.partner_id}
     partners = db.scalars(select(BusinessPartner).where(BusinessPartner.id.in_(visible_partners))).all()
@@ -312,7 +319,7 @@ def memory_section(db, user, phrase: str, focus, *, restrict_to_launches: bool) 
         matches &= {p.id for p in partners if p.party_type == party_type}
     if len(matches) > 1:
         return Section(title, [], note="Plusieurs partenaires correspondent. Indiquez un nom ou une référence plus précise.")
-    if not matches and not focus:
+    if not matches and not focus and not collective:
         return Section(title, [], note="Indiquez un partenaire identifiable ou la référence d’une commande consultable.")
     focus_ids = {launch.id for launch in focus}
     category = next((name for name, pattern in _MEMORY_CATEGORIES.items()
@@ -321,15 +328,26 @@ def memory_section(db, user, phrase: str, focus, *, restrict_to_launches: bool) 
               else "resolved" if re.search(r"\b(resolus?|resolues?|clotures?)\b", phrase) else None)
     recommendations = bool(re.search(r"\brecommandations?\b", phrase))
     selected = [note for note in notes
-                if (note.partner_id in matches if matches else note.launch_id in focus_ids)
+                if (note.partner_id in matches if matches else not focus_ids or note.launch_id in focus_ids)
+                and (not collective or note.category not in {"retour", "recommandation"})
                 and (not restrict_to_launches or note.launch_id in focus_ids)
                 and (party_type is None or note.party_type == party_type)
                 and (category is None or note.category == category)
                 and (status is None or note.status == status)
                 and (not recommendations or note.recommendation or note.category == "recommandation")]
     selected.sort(key=lambda note: (note.event_date or note.created_at.date(), note.created_at), reverse=True)
+    if collective:
+        groups = {}
+        for note in selected:
+            groups.setdefault(note.party_name, []).append(note)
+        # Show at least one note per partner before adding older notes.
+        displayed = [notes[index] for index in range(6) for notes in groups.values() if index < len(notes)][:6]
+        summary = ", ".join(f"{name} ({len(notes)})" for name, notes in list(groups.items())[:6])
+    else:
+        displayed = selected[:6]
+        summary = ""
     facts = []
-    for note in selected[:6]:
+    for note in displayed:
         day = note.event_date or note.created_at.date()
         state = "Résolu" if note.status == "resolved" else "Ouvert"
         label = f"{note.party_name} · {day:%d/%m/%Y}"
@@ -339,6 +357,8 @@ def memory_section(db, user, phrase: str, focus, *, restrict_to_launches: bool) 
         facts.append(Fact(label, detail, note.launch_id, folder=note.folder_slug, note_id=note.id))
     note = (f"{len(selected)} note(s) correspondante(s), les six plus récentes au maximum."
             if facts else "Aucune note consultable ne correspond à ces critères.")
+    if summary:
+        note = f"{len(selected)} retours consultables chez {len(groups)} partenaires. Répartition : {summary}. Jusqu’à six notes affichées."
     # The existing renderer keeps ordered sections out of Gemini's input.
     return Section(title, facts, ordered=True, note=note)
 

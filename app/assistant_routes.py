@@ -15,7 +15,7 @@ from pydantic import ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from . import assistant_gemini
-from .assistant_service import Conversation, fold, partner_directory, retrieve
+from .assistant_service import Conversation, _COLLECTIVE_PROBLEMS, fold, partner_directory, retrieve
 from .core import COOKIE, SECRET_KEY, get_current_user, get_db
 from .models import User
 from .workspace_routes import GuideRequest, guide
@@ -88,11 +88,12 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
             pass
     directory = re.search(r"\b(?:list\w*|affich\w*|montr\w*)\b\s*(?:[- ]?moi\s+)?(?:(?:les|des|nos|mes)\s+)?\b(partenaires?|fournisseurs?|ateliers?|clients?)\b",
                           fold(question)) if business_only else None
-    if directory or (intent and intent.action == "partner_list"):
+    collective_history = _COLLECTIVE_PROBLEMS.search(fold(question))
+    if not collective_history and (directory or (intent and intent.action == "partner_list")):
         party = directory[1].rstrip("s") if directory else (intent.party_type or "")
         result = partner_directory(db, user, "" if party == "partenaire" else party, context)
     else:
-        if intent and intent.action == "business_question" and intent.question and len(intent.question.strip()) >= 2:
+        if not collective_history and intent and intent.action == "business_question" and intent.question and len(intent.question.strip()) >= 2:
             question = intent.question.strip()
         result = retrieve(db, user, question, payload.launch_id, context, include_procedures=not business_only)
         if question != payload.question and (not result.sections or result.clarification):
