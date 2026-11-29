@@ -28,6 +28,13 @@ def test_all_ipv4_ipv6_listeners_localized_and_duplicate_owners():
     assert [(s['port'], s['pid']) for s in result] == [(8000, 42), (8000, 43), (8001, 44)]
 
 
+def test_shared_windows_socket_can_remain_owned_by_verified_supervisor():
+    listeners = [{'address': '127.0.0.1', 'port': 8000, 'pid': 3}]
+    assert runtime.owns_listening_socket(listeners, 8000, 1, 2, 3)
+    assert not runtime.owns_listening_socket(listeners, 8000, 1, 2, 4)
+    assert not runtime.owns_listening_socket(listeners, 8001, 1, 2, 3)
+
+
 def test_repository_ownership_not_generic_uvicorn_or_python():
     root = r'C:\Work\Framatex'
     rows = [process(10, r'"C:\Work\Framatex\.venv\Scripts\python.exe" -m uvicorn app.main:app --reload'),
@@ -203,6 +210,9 @@ def test_real_gated_worker_socket_transfer_and_shutdown(tmp_path, monkeypatch):
 def test_failed_optional_checks_keep_server_alive_and_never_report_success(tmp_path, monkeypatch):
     monkeypatch.setenv('FRAMATEX_DATA_DIR', str(tmp_path))
     monkeypatch.setattr(runtime, 'CHECKPOINTS', (0, 1))  # unit test only; real recipe uses 0/2/10/30/60
+    monkeypatch.setattr(runtime, 'clean_repository_servers', lambda: {
+        'before': [], 'after_cleanup': [], 'stopped_pids': [],
+    })
     monkeypatch.setattr(runtime, 'check_platform', lambda *args: (_ for _ in ()).throw(RuntimeError('forced optional failure')))
     reservation = runtime.reserve_port(0)
     port = reservation.getsockname()[1]

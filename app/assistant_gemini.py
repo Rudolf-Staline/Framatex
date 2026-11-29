@@ -31,6 +31,18 @@ class GeminiAnswer(BaseModel):
     citations: list[str] = Field(max_length=40)
 
 
+class DocumentControlExplanation(BaseModel):
+    checks: list[Literal["compare_sources", "check_partial", "recount", "verify_dates", "verify_reference",
+                         "verify_stock", "verify_material", "verify_amount"]] = Field(
+        min_length=1, max_length=3)
+
+
+class MemoryDraftSuggestion(BaseModel):
+    category: Literal['incident', 'retard', 'qualite', 'documentaire', 'modification', 'communication']
+    checks: list[Literal["compare_sources", "check_partial", "recount", "verify_dates", "verify_reference",
+                         "verify_stock", "verify_material", "verify_amount"]] = Field(max_length=3)
+
+
 class QuestionIntent(BaseModel):
     action: Literal["partner_list", "business_question", "unchanged"]
     party_type: Literal["client", "fournisseur", "atelier"] | None = None
@@ -63,6 +75,19 @@ def enabled() -> bool:
 
 def answer(question: str, facts: list[dict[str, str]]) -> GeminiAnswer:
     return _generate({"question": question, "sources": facts}, _INSTRUCTIONS, GeminiAnswer, 4096)
+
+
+def explain_document_control(facts) -> DocumentControlExplanation:
+    instructions = ("Analyse uniquement les faits synthétiques. Classe jusqu’à trois vérifications utiles parmi "
+                    "les choix autorisés fournis. N’ajoute aucune cause, décision ou solution appliquée. "
+                    "Ne choisis jamais une vérification absente des choix fournis.")
+    return _generate(facts, instructions, DocumentControlExplanation, 512)
+
+
+def suggest_memory_draft(indicators) -> MemoryDraftSuggestion:
+    return _generate(indicators, "Choisis une catégorie parmi celles proposées et jusqu’à trois vérifications "
+                     "autorisées. Les indicateurs sont abstraits. Ne déduis ni cause, ni fait, ni gravité.",
+                     MemoryDraftSuggestion, 512)
 
 
 def interpret(question: str, *, has_order_list: bool, has_launch_context: bool) -> QuestionIntent:

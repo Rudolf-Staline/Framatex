@@ -23,6 +23,7 @@ const DJ_MODULES = {
     ['completude', 'Complétude', () => djCompletenessModule()],
     ['fiabilite', 'Cohérence et Excel', () => renderQuality()],
     ['lecture', 'Lecture OCR', () => renderIntake()],
+    ['document-control', 'Contrôle intelligent des documents', () => documentControlPanel()],
     ['decisions', 'Décisions et impacts', () => renderWorkflow()],
     ['simulation', 'Simulation', () => renderImpactSimulation()],
     ['circuits', 'Circuits de validation', () => renderApprovals()],
@@ -43,7 +44,7 @@ const DJ_MODULES = {
   ],
 };
 const DJ_CONTROL_GROUPS = {
-  completude: 'Qualité documentaire', fiabilite: 'Qualité documentaire', lecture: 'Qualité documentaire',
+  completude: 'Qualité documentaire', fiabilite: 'Qualité documentaire', lecture: 'Qualité documentaire', 'document-control': 'Qualité documentaire',
   decisions: 'Suivi des modifications', simulation: 'Suivi des modifications',
   circuits: 'Validation et suivi métier', exigences: 'Validation et suivi métier',
   matieres: 'Validation et suivi métier', orli: 'Validation et suivi métier',
@@ -52,6 +53,7 @@ const DJ_CONTROL_GROUPS = {
 const DJ_AREAS = {
   documents: ['documents'], completeness: ['controles', 'completude'], workflow: ['controles', 'decisions'],
   quality: ['controles', 'fiabilite'], intake: ['controles', 'lecture'], approvals: ['controles', 'circuits'],
+  'document-control': ['controles', 'document-control'],
   spec: ['controles', 'exigences'], simulation: ['controles', 'simulation'], materials: ['controles', 'matieres'],
   orli: ['controles', 'orli'], mail: ['communication', 'emails'], sharing: ['communication', 'partages'],
   request: ['communication', 'demande'], activity: ['historique', 'activite'], notes: ['historique', 'memoire'],
@@ -674,6 +676,7 @@ function djSelectTab(tab, focus = false) {
     panel.hidden = !active;
     if (active) panel.classList.add('is-entering');
   });
+  if (tab === 'controles' && state.dj.module.controles === 'document-control') loadDocumentControl();
 }
 
 function djSelectModule(tab, module) {
@@ -684,6 +687,7 @@ function djSelectModule(tab, module) {
     section.hidden = section.dataset.djSection !== module;
     if (!section.hidden) section.classList.add('is-entering');
   });
+  if (module === 'document-control') loadDocumentControl();
 }
 
 async function djApplyStandard() {
@@ -703,6 +707,7 @@ djAccessObserver.observe(app, {childList: true, subtree: true});
 
 function djBind() {
   const d = state.detail;
+  if (state.dj.tab === 'controles' && state.dj.module.controles === 'document-control') loadDocumentControl();
   const showHeading = () => { window.scrollTo({top: 0, behavior: 'instant'}); app.querySelector('h1')?.focus({preventScroll: true}); };
   app.querySelector('#back-launches').onclick = () => navigate('launches');
   const overview = () => { state.dj.folderView = false; state.dj.tab = 'documents'; state.dj.highlight = null; renderDetail(); showHeading(); };

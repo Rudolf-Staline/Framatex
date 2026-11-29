@@ -21,6 +21,17 @@ HEADERS = {"X-Framatex-Request": "1"}
 PASSWORD = token_urlsafe(24)
 
 
+@pytest.fixture(autouse=True)
+def isolate_generation_budget():
+    from app.assistant_routes import _limits, _lock
+
+    with _lock:
+        _limits.clear()
+    yield
+    with _lock:
+        _limits.clear()
+
+
 @pytest.fixture(scope="module")
 def demo():
     reset_database()
@@ -122,9 +133,9 @@ def test_scope_before_gemini_and_search_limit(demo, monkeypatch):
         assert blocked.json()["mode"] == "clarification"
         assert not sent
         result = ask(client, "Retrouve le document identifiantrecette", demo["B"]).json()
-        assert result["mode"] == "gemini"
         assert result["citations"][0]["folder"] == "rose"
-        assert "contenurose" in str(sent) and "contenuvert" not in str(sent)
+        assert "contenurose" in result["answer"] and "contenuvert" not in result["answer"]
+        assert "contenurose" not in str(sent) and "contenuvert" not in str(sent)
     with SessionLocal() as db:
         folder_id = db.scalar(select(Folder.id).where(Folder.launch_id == demo["B"], Folder.slug == "rose"))
         hits = search_visible_versions(db, [folder_id], ["identifiantrecette"], limit=1)

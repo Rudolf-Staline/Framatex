@@ -53,12 +53,15 @@ MAX_IMAGE_PIXELS, MAX_ANALYSIS_BYTES = LIMITS.max_image_pixels, LIMITS.max_bytes
 KINDS = (
     ("Calcul du besoin", "jaune", ("calcul du besoin", "besoin matière", "besoins matière", "material requirement", "mrp")),
     ("Facture", "vert", ("facture", "invoice", "montant ht", "montant ttc", "total ttc")),
+    ("Facture atelier", "vert", ("facture atelier", "facture de l'atelier")),
+    ("Facture client", "vert", ("facture client", "facture au client")),
     ("Bon de livraison", "rose", ("bon de livraison", "delivery note", "bl n", "bon livraison")),
     ("Bon de réception", "rose", ("bon de réception", "réception matière", "reception matiere", "goods receipt")),
     ("Pièce douanière", "bleu", ("déclaration douanière", "douane", "dédouanement", "déclaration import", "customs declaration")),
     ("Fiche de prix", "jaune", ("fiche de prix", "calcul de prix", "prix de revient", "cost sheet")),
     ("Fiche d’emploi", "jaune", ("fiche d'emploi", "consommation tissu", "fabric consumption", "fiche emploi")),
-    ("Lancement définitif", "jaune", ("lancement définitif", "lancement definitif")),
+    ("Lancement définitif", "jaune", ("lancement définitif", "lancement definitif", "bon de lancement")),
+    ("Fiche d’identification", "jaune", ("fiche d'identification", "fiche identification")),
     ("Lancement provisoire", "jaune", ("lancement provisoire",)),
     ("Dossier technique client", "jaune", ("dossier technique client", "dossier technique", "technical pack", "tech pack")),
     ("Commande client", "jaune", ("commande client", "bon de commande", "purchase order", "po number")),
@@ -153,12 +156,35 @@ def _ocr_image(image, pytesseract):
     from PIL import ImageEnhance, ImageFilter, ImageOps
     image = ImageOps.exif_transpose(image); image = ImageOps.grayscale(image); image = ImageOps.autocontrast(image, cutoff=1)
     image = ImageEnhance.Contrast(image).enhance(1.35).filter(ImageFilter.MedianFilter(size=3))
+    started = time.monotonic()
+    original = image
+    rotation = 0
     try:
         rotate = int(re.search(r"Rotate:\s*(\d+)", pytesseract.image_to_osd(image, timeout=min(4, LIMITS.ocr_page_timeout))).group(1))
-        if rotate in (90, 180, 270): image = image.rotate(rotate, expand=True)
+        if rotate in (90, 180, 270): rotation = -rotate
     except Exception: pass
     languages = "+".join(getattr(pytesseract, "_framatex_diagnostic", {}).get("ocr_languages", ["fra", "eng"]))
-    return pytesseract.image_to_string(image, lang=languages, timeout=LIMITS.ocr_page_timeout)
+    best, score = "", (-1, -1, -1)
+    for angle in dict.fromkeys((rotation, 0, 90, 270, 180)):
+        remaining = LIMITS.ocr_page_timeout - (time.monotonic() - started)
+        if remaining <= .2:
+            break
+        candidate = original.rotate(angle, expand=True) if angle else original
+        try:
+            value = pytesseract.image_to_string(candidate, lang=languages,
+                                                config="-c preserve_interword_spaces=1", timeout=remaining)
+        except RuntimeError:
+            if not best:
+                raise
+            break
+        fields = len(extract_fields(value))
+        words = len(re.findall(r"\b[a-zÀ-ÿ]{4,}\b", value.lower()))
+        quality = (fields, words, len(value))
+        if quality > score:
+            best, score = value, quality
+        if fields >= 2 or (words >= 18 and fields):
+            break
+    return best
 
 
 def _limit(code, message, **detail): return {"code": code, "message": message, **detail}

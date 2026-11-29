@@ -58,9 +58,9 @@ async function documentUploadDialog(options) {
       <p class="du-context">${e(launch.order_ref || launch.name)} · ${djFolderTitle(start.slug)}${fixed ? ` · ${e(initialTitle || initialType)}` : ''}${optionalCase ? ` · Documents complémentaires facultatifs · ${e(optionalCase.title)}` : ''}</p>
       <div class="du-drop" id="ops-upload-drop">
         ${icon('upload')}<strong>Glissez vos fichiers ici</strong>
-        <input id="ops-file" type="file" hidden accept="${Object.keys(mib).join(',')}" ${options.document ? '' : 'multiple'}>
+        <input id="ops-file" type="file" hidden accept="${options.pdfOnly ? '.pdf' : Object.keys(mib).join(',')}" ${options.document || options.pdfOnly ? '' : 'multiple'}>
         <button type="button" class="secondary" id="du-browse">Parcourir les fichiers</button>
-        <small>PDF ${mib['.pdf']} Mo · Excel ${mib['.xlsx']} Mo · Word ${mib['.docx']} Mo · Images ${mib['.png']} Mo · Autres ${mib['.txt']} Mo</small>
+        <small>PDF ${mib['.pdf']} Mo${options.pdfOnly ? '' : ` · Excel ${mib['.xlsx']} Mo · Word ${mib['.docx']} Mo · Images ${mib['.png']} Mo · Autres ${mib['.txt']} Mo`}</small>
       </div>
       <ol id="du-files" class="du-files" aria-label="Fichiers sélectionnés"></ol>
       <p id="du-status" role="status" aria-live="polite"></p>
@@ -202,6 +202,7 @@ async function documentUploadDialog(options) {
   async function refreshDocuments() {
     const rule = rules.find(item => item.folder === targetFolder && item.document_type === accepted.doc_type);
     await openLaunch(launch.id, targetFolder, rule ? {rule_id: rule.id} : {row_document: accepted.id, folder: targetFolder});
+    options.afterPublish?.();
   }
   async function processNext() {
     const next = queue.find(item => item.status === 'En attente');
@@ -253,7 +254,7 @@ async function documentUploadDialog(options) {
     const selection = options.document ? Array.from(files).slice(0, 1) : Array.from(files);
     for (const file of selection) {
       const extension = '.' + (file.name.split('.').pop() || '').toLowerCase();
-      const issue = !mib[extension] ? 'Format non autorisé' : !file.size ? 'Fichier vide'
+      const issue = !mib[extension] || (options.pdfOnly && extension !== '.pdf') ? 'Format non autorisé' : !file.size ? 'Fichier vide'
         : file.size > mib[extension] * 1024 * 1024 ? `Limite de ${mib[extension]} Mo dépassée` : '';
       queue.push({file, extension, status: issue || 'En attente'});
     }

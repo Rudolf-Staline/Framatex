@@ -84,6 +84,19 @@ def test_partner_unique_lookup_legacy_and_note_flow(setup):
     setup['partner'] = partner
 
 
+def test_partner_lookup_prioritizes_exact_identity(setup):
+    admin = setup['admin']
+    token = setup['suffix']
+    for variant in ('A', 'B'):
+        exact = admin.post('/api/workspace/partners', headers=H, json={
+            'party_type':'atelier','name':f'Atelier contrôle {variant}{token}'})
+        assert exact.status_code == 201
+    candidates = admin.get('/api/workspace/partners', params={
+        'q':f'Atelier contrôle B{token}', 'party_type':'atelier'}).json()
+    assert [item['match'] for item in candidates[:2]] == ['exact','possible']
+    assert candidates[0]['id'] == exact.json()['id']
+
+
 def test_internal_only_and_persistence(setup):
     api, partner = setup['admin'], setup['partner']
     with TestClient(app) as anonymous:
@@ -148,7 +161,9 @@ def test_legacy_migration_preserves_note_and_allows_general_note(tmp_path, monke
         assert next(c for c in inspect(conn).get_columns('internal_experience_notes') if c['name']=='launch_id')['nullable']
         assert next(c for c in inspect(conn).get_columns('internal_experience_notes') if c['name']=='folder_slug')['nullable']
         assert conn.execute(text("SELECT folder_slug FROM internal_experience_notes WHERE id='old'")).scalar() is None
-        assert '0014_business_memory_folder_access' in {row[0] for row in conn.execute(text('SELECT version FROM schema_migrations'))}
+        revisions = {row[0] for row in conn.execute(text('SELECT version FROM schema_migrations'))}
+        assert {'0014_business_memory_folder_access', '0020_business_memory_risk'} <= revisions
+        assert conn.execute(text("SELECT validation_status, preventive_alert_enabled FROM internal_experience_notes WHERE id='old'")).one() == ('pending', 0)
         assert 'business_partners' in inspect(conn).get_table_names()
     isolated.dispose()
 
@@ -175,8 +190,123 @@ def test_client_account_mapping_is_explicit_and_client_cannot_read_memory(setup)
         assert linked.status_code == 200 and linked.json()['client_account_id'] == account_id
         assert admin.post(f"/api/workspace/partners/{existing.json()['id']}/client-account",
             headers=H, json={'client_account_id':account_id}).status_code == 200
+        risk = admin.get('/api/workspace/risk-alerts', params={'client_account_id': account_id}).json()
+        assert risk['partner']['id'] == existing.json()['id'] and risk['count'] == 0
+        note = admin.post('/api/workspace/business-memory', headers=H, json={
+            'partner_id': existing.json()['id'], 'category': 'modification', 'criticality': 'moyen',
+            'event_date': '2026-11-11', 'body': 'Le tableau des tailles a changé après accord.',
+            'recommendation': 'Faire confirmer la version du tableau avant coupe.',
+        })
+        assert note.status_code == 201, note.text
+        note_id = note.json()['id']
+        assert admin.post(f'/api/workspace/business-memory/{note_id}/validation', headers=H, json={
+            'validation_status': 'validated', 'preventive_alert_enabled': True,
+            'reason': 'Le changement a été confirmé pour la recette.',
+        }).status_code == 200
+        account_result = admin.get('/api/workspace/risk-alerts', params={'client_account_id': account_id})
+        direct_result = admin.get('/api/workspace/risk-alerts', params={'partner_id': existing.json()['id']})
+        assert account_result.json() == direct_result.json()
+        assert [incident['id'] for incident in account_result.json()['items']] == [note_id]
         assert client.post('/api/client/login', headers=H,
             json={'email':account.json()['email'],'password':PASSWORD}).status_code == 200
         assert client.get('/api/workspace/business-memory').status_code == 401
+        assert client.get('/api/workspace/risk-alerts', params={'client_account_id': account_id}).status_code == 401
         assert client.get(f"/api/workspace/partners/{existing.json()['id']}").status_code == 401
         assert client.get(f"/api/workspace/partners/{existing.json()['id']}/vigilance").status_code == 401
+
+
+def test_risk_fields_review_and_permissions(setup):
+    admin, launch, partner = setup['admin'], setup['launch'], setup['partner']
+    base = '/api/workspace/business-memory'
+    reason = 'Contrôle réalisé sur les éléments du dossier.'
+    payload = {
+        'partner_id': partner['id'], 'launch_id': launch['id'], 'folder_slug': 'jaune',
+        'category': 'qualite', 'criticality': 'eleve', 'event_date': '2026-11-12',
+        'body': 'Le rouleau présente des défauts d’aspect.', 'cause': 'Réglage non vérifié.',
+        'impact': 'Douze pièces à contrôler.', 'solution': 'Rouleau isolé.',
+        'recommendation': 'Vérifier chaque rouleau à réception.',
+    }
+    with TestClient(app) as worker:
+        assert worker.post('/api/auth/login', headers=H,
+                           json={'email': setup['worker_email'], 'password': PASSWORD}).status_code == 200
+        assert worker.post(base, headers=H, json={**payload, 'folder_slug': 'rose'}).status_code == 403
+        admin_note = admin.post(base, headers=H, json={**payload, 'category': 'incident'}).json()
+        admin_url = f"{base}/{admin_note['id']}"
+        assert not worker.get(admin_url).json()['can_edit']
+        assert worker.patch(admin_url, headers=H, json={'cause': 'Correction interdite.', 'reason': reason}).status_code == 403
+        response = worker.post(base, headers=H, json=payload)
+        assert response.status_code == 201, response.text
+        note = response.json()
+        url = f"{base}/{note['id']}"
+        assert all(note[key] == payload[key] for key in ('cause', 'impact', 'solution', 'recommendation', 'criticality'))
+        assert note['order_ref'] == (launch.get('order_ref') or launch['name'])
+        assert note['can_edit'] and not note['can_validate']
+        assert note['validation_status'] == 'pending' and not note['preventive_alert_enabled']
+        decision = {'validation_status': 'validated', 'preventive_alert_enabled': True, 'reason': reason}
+        assert worker.post(f'{url}/validation', headers=H, json=decision).status_code == 403
+        assert admin.post(f'{url}/validation', headers=H,
+                          json={**decision, 'validation_status': 'pending'}).status_code == 422
+        reviewed = admin.post(f'{url}/validation', headers=H, json=decision)
+        assert reviewed.status_code == 200 and reviewed.json()['preventive_alert_enabled']
+        assert admin.get(f'{url}/decisions').json()[0]['action'] == 'validation_validated'
+        filters = {'q': partner['name'].upper(), 'party_type': 'fournisseur', 'category': 'qualite',
+                   'criticality': 'eleve', 'validation_status': 'validated'}
+        result = worker.get(base, params=filters)
+        assert result.status_code == 200 and [item['id'] for item in result.json()['items']] == [note['id']]
+        edited = worker.patch(url, headers=H, json={'cause': 'Cause confirmée après contrôle.', 'reason': reason})
+        assert edited.status_code == 200 and edited.json()['cause'] == 'Cause confirmée après contrôle.'
+        assert edited.json()['validation_status'] == 'pending' and not edited.json()['preventive_alert_enabled']
+        assert worker.get(base, params=filters).json()['items'] == []
+
+
+def test_risk_detection_only_returns_authorized_enabled_incidents(setup):
+    admin, launch, partner = setup['admin'], setup['launch'], setup['partner']
+    base = '/api/workspace/business-memory'
+    risk = '/api/workspace/risk-alerts'
+    params = {'partner_id': partner['id']}
+    body = {'partner_id': partner['id'], 'launch_id': launch['id'], 'folder_slug': 'jaune',
+            'category': 'qualite', 'event_date': '2026-11-12', 'body': 'Incident sur la découpe du lot fictif.',
+            'recommendation': 'Contrôler la coupe avant lancement.'}
+
+    def add(**changes):
+        response = admin.post(base, headers=H, json={**body, **changes})
+        assert response.status_code == 201, response.text
+        return response.json()['id']
+
+    def review(note, **changes):
+        response = admin.post(f'{base}/{note}/validation', headers=H, json={
+            'validation_status': 'validated', 'preventive_alert_enabled': True,
+            'reason': 'Décision de validation pour cette recette.', **changes})
+        assert response.status_code == 200, response.text
+
+    low = add(criticality='faible', status='resolved')
+    review(low)
+    private = add(launch_id=setup['other']['id'], criticality='eleve')
+    review(private)
+    high = add(criticality='eleve', event_date='2026-11-13')
+    review(high)
+    add(criticality='eleve')
+    review(add(criticality='eleve'), preventive_alert_enabled=False)
+    review(add(category='retour'))
+    assert admin.get(risk).status_code == 422
+    assert admin.get(risk, params={**params, 'client_account_id': 'autre'}).status_code == 422
+    assert [row['id'] for row in admin.get(risk, params=params).json()['items']] == [high, private, low]
+
+    email = f"bm-creator-{setup['suffix']}@example.test"
+    with SessionLocal() as db:
+        db.add(User(email=email, name='Créateur sur le jaune', password_hash=hash_password(PASSWORD),
+                    roles=[Role(name=f'Créateur risques {setup["suffix"]}', grants=[
+                        RolePermission(action='launch.create'), RolePermission(action='launch.read'),
+                        RolePermission(action='document.read', folder_slug='jaune'),
+                    ])]))
+        db.commit()
+    with TestClient(app) as creator:
+        assert creator.post('/api/auth/login', headers=H, json={'email': email, 'password': PASSWORD}).status_code == 200
+        visible = creator.get(risk, params=params).json()
+        assert visible['count'] == 2 and [item['id'] for item in visible['items']] == [high, low]
+        assert creator.get(risk, params={'client_account_id': 'autre'}).status_code == 403
+        assert creator.get(risk, params={'partner_id': 'inexistant'}).status_code == 404
+    with TestClient(app) as viewer:
+        assert viewer.post('/api/auth/login', headers=H, json={
+            'email': setup['worker_email'], 'password': PASSWORD}).status_code == 200
+        assert viewer.get(risk, params=params).status_code == 403

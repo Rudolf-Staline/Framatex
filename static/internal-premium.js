@@ -568,7 +568,7 @@ renderLogin = function() {
     try {
       state.me = await api('/api/auth/login', {method: 'POST', body: JSON.stringify({email, password})});
       state.me = await api('/api/auth/me');
-      if (!(await paperOpenDeepLink())) await navigate('home');
+      if (!(await openInternalDeepLink())) await navigate('home');
     } catch (err) {
       error.innerHTML = `<div class="error">${e(err.message)}</div>`;
       button.disabled = false;

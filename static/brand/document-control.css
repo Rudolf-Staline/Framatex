@@ -1,0 +1,15 @@
+/* Dossier Jaune · contrôle documentaire */
+.dc-documents{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:12px;margin:14px 0 20px}
+.dc-document{padding:12px;border:1px solid var(--fx-line);border-radius:10px;min-width:0}
+.dc-document h3,.dc-check h3{margin:0;font-size:1rem}
+.dc-document label{display:block;font-size:.825rem;margin:8px 0 4px}
+.dc-document select{width:100%;margin-bottom:8px}
+.dc-fields{margin:10px 0 0;overflow-wrap:anywhere}
+.dc-fields>div{border-top:1px solid var(--fx-line);padding:5px 0}
+.dc-fields dt{font-weight:650;font-size:.82rem}
+.dc-fields dd{margin:0}
+.dc-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+.dc-sources{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:8px;margin-top:8px}
+.dc-sources>div{background:#f7faff;border:1px solid var(--fx-line);border-radius:8px;padding:8px;overflow-wrap:anywhere}
+.dc-panel [data-dc-advice]:not(:empty){margin:8px 0 0;border-left:3px solid var(--fx-blue);padding:6px 10px}
+.dc-panel [data-dc-advice] h4{margin:0}

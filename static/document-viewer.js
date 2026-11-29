@@ -10,7 +10,7 @@ const DV_ICONS = {
 const dvIcon = name => `<svg class="fx-ico" viewBox="0 0 24 24" aria-hidden="true">${DV_ICONS[name]}</svg>`;
 
 const dvBaseDocument = operationsDocument;
-operationsDocument = async function(id, versionId = null) {
+operationsDocument = async function(id, versionId = null, initialPage = 1) {
   await dvBaseDocument(id, versionId);
   const doc = typeof findDoc === 'function' ? findDoc(id) : null;
   const version = doc && (doc.versions.find(v => v.id === versionId) || doc.latest);
@@ -23,12 +23,12 @@ operationsDocument = async function(id, versionId = null) {
   const side = layout.querySelector('.dv-side');
   while (body.firstChild) side.append(body.firstChild);
   body.append(layout);
-  dvRender(layout.querySelector('.dv-viewer'), version).catch(error => {
+  dvRender(layout.querySelector('.dv-viewer'), version, initialPage).catch(error => {
     layout.querySelector('.dv-stage').innerHTML = `<div class="ops-empty">Aperçu indisponible : ${e(error.message)}</div>`;
   });
 };
 
-async function dvRender(viewer, version) {
+async function dvRender(viewer, version, initialPage = 1) {
   const meta = await api(`/api/document-versions/${version.id}/preview`);
   const stage = viewer.querySelector('.dv-stage');
   const head = `<header class="dv-head"><div><strong>${e(meta.name)}</strong><small>Version ${meta.version}${version.is_current === false ? ' · version historique' : ''}</small></div><div class="dv-tools"></div></header>`;
@@ -37,7 +37,7 @@ async function dvRender(viewer, version) {
   const fullscreen = () => { tools.insertAdjacentHTML('beforeend', `<button type="button" class="dv-btn" data-dv-full title="Plein écran" aria-label="Plein écran">${dvIcon('full')}</button>`);
     tools.querySelector('[data-dv-full]').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : viewer.requestFullscreen?.()).catch?.(() => {}); };
   const base = `/api/document-versions/${version.id}/preview`;
-  if (meta.kind === 'pdf') return dvPdf(stage, tools, base, meta, fullscreen);
+  if (meta.kind === 'pdf') return dvPdf(stage, tools, base, meta, fullscreen, initialPage);
   if (meta.kind === 'excel') { fullscreen(); return dvExcel(stage, tools, base, meta); }
   fullscreen();
   if (meta.kind === 'image') stage.innerHTML = `<div class="dv-scroll dv-center"><img class="dv-image" src="${base}/image" alt="Aperçu de ${e(meta.name)}"></div>`;
@@ -53,8 +53,8 @@ async function dvRender(viewer, version) {
   } else stage.innerHTML = `<div class="ops-empty">Ce format ne peut pas être prévisualisé dans la plateforme.${meta.can_download ? ' Utilisez « Télécharger » pour l’ouvrir avec l’application adaptée.' : ' Le téléchargement n’est pas autorisé pour votre compte.'}</div>`;
 }
 
-function dvPdf(stage, tools, base, meta, fullscreen) {
-  let page = 1, zoom = 1.3, hits = [];
+function dvPdf(stage, tools, base, meta, fullscreen, initialPage = 1) {
+  let page = Math.min(meta.pages, Math.max(1, Number(initialPage) || 1)), zoom = 1.3, hits = [];
   tools.innerHTML = `<button type="button" class="dv-btn" data-dv="prev" aria-label="Page précédente">${dvIcon('prev')}</button>
     <span class="dv-page"><input type="number" min="1" max="${meta.pages}" value="1" aria-label="Page" data-dv-page> / ${meta.pages}</span>
     <button type="button" class="dv-btn" data-dv="next" aria-label="Page suivante">${dvIcon('next')}</button>

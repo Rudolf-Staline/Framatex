@@ -61,3 +61,23 @@ async function paperOpenDeepLink(){
  if(!id)return false;
  try{await openLaunch(id,'jaune');return true}catch(err){showErr(err);return false}
 }
+
+async function openInternalDeepLink(){
+ const hash=window.location.hash;
+ const suffix='/document-control';
+ const dossier=hash.endsWith(suffix)&&paperTargetFromHash(hash.slice(0,-suffix.length));
+ try{
+  if(dossier){await openLaunch(dossier,'jaune',{area:'document-control'});return true}
+  if(hash==='#/memory'){await navigate('experience');return true}
+  if(hash==='#/assistant'){await navigate('chatbot');return true}
+  if(hash==='#/risks'){await riskDashboard();return true}
+  if(hash==='#/risk-alerts'){
+   await navigate('launches');
+   if(state.view==='launches'&&can('launch.create'))openNewLaunch();
+   return true;
+  }
+ }catch(error){showErr(error);return false}
+ return paperOpenDeepLink();
+}
+
+window.addEventListener('hashchange',()=>{if(state.me)openInternalDeepLink().catch(showErr)});

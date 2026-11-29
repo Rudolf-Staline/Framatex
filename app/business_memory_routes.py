@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .access import must_access
+from .access import accessible, must_access
 from .core import get_current_user, get_db, utcnow
 from .internal_models import BusinessPartner, PartnerAlias, LaunchPartner, ExperienceNote, ExperienceDecision
 from .internal_service import visible_launches
@@ -28,6 +28,9 @@ def norm(value: str) -> str:
 
 
 FOLDER_SLUGS = ('jaune', 'rose', 'bleu', 'vert')
+Criticality = Literal['faible', 'moyen', 'eleve']
+IMPORTANCE_GROUPS = {'faible': ('information',), 'moyen': ('surveiller',), 'eleve': ('important', 'critique')}
+CRITICALITY = {importance: level for level, values in IMPORTANCE_GROUPS.items() for importance in values}
 
 
 def is_chief(user: User) -> bool:
@@ -63,11 +66,19 @@ def visible_ids(db, user):
     return {launch.id for launch in memory_launches(db, user)}
 
 
-def note_visible(user: User, row: ExperienceNote) -> bool:
+def note_visible(db: Session, user: User, row: ExperienceNote) -> bool:
+    from .document_control_models import DocumentControlDecision
+    from .document_control_routes import evidence_visible
+
+    if row.launch_id:
+        evidence = db.scalar(select(DocumentControlDecision.evidence).where(DocumentControlDecision.note_id == row.id))
+        if evidence and not evidence_visible(db, user, row.launch_id, evidence):
+            return False
     if is_chief(user):
         return True
     # NULL signifie note générale ou historique « à classer » : chef seulement.
     return bool(row.launch_id and row.folder_slug and row.folder_slug in FOLDER_SLUGS
+                and accessible(db, user, db.get(Launch, row.launch_id))
                 and row.folder_slug in readable_folders(user, row.launch_id))
 
 
@@ -84,7 +95,7 @@ def scoped_partner(db, user, row, allowed=None):
         visible_notes, visible_links = notes, links
     else:
         allowed = visible_ids(db, user) if allowed is None else allowed
-        visible_notes = [note for note in notes if note_visible(user, note)]
+        visible_notes = [note for note in notes if note_visible(db, user, note)]
         # A launch association alone has no folder classification and must not
         # reveal a partner attached only to a confidential workflow.
         visible_links = [link for link in links if link.launch_id in allowed and visible_notes]
@@ -98,22 +109,33 @@ def scoped_partner(db, user, row, allowed=None):
     return result
 
 
-def note_out(db, row):
+def note_out(db, row, user):
     author = db.get(User, row.author_id)
     launch = db.get(Launch, row.launch_id) if row.launch_id else None
     return {'id': row.id, 'partner_id': row.partner_id, 'launch_id': row.launch_id, 'folder_slug': row.folder_slug,
-            'party_type': row.party_type, 'party_name': row.party_name, 'category': row.category,
+            'party_type': row.party_type, 'party_name': note_partner_name(db, row), 'category': row.category,
             'body': row.body, 'author': author.name if author else 'Utilisateur',
             'created_at': row.created_at.isoformat(), 'event_date': row.event_date.isoformat() if row.event_date else None,
-            'importance': row.importance, 'status': row.status, 'recommendation': row.recommendation,
+            'importance': row.importance, 'criticality': CRITICALITY.get(row.importance, 'faible'),
+            'status': row.status, 'recommendation': row.recommendation,
+            'cause': row.cause, 'impact': row.impact, 'solution': row.solution,
+            'validation_status': row.validation_status, 'preventive_alert_enabled': row.preventive_alert_enabled,
+            'can_edit': is_chief(user) or row.author_id == user.id, 'can_validate': is_chief(user),
             'evidence_version_id': row.evidence_version_id,
             'order_ref': (launch.order_ref or launch.name) if launch else None,
             'updated_at': row.updated_at.isoformat() if row.updated_at else row.created_at.isoformat()}
 
 
+def note_partner_name(db, row):
+    partner = db.get(BusinessPartner, row.partner_id) if row.partner_id else None
+    return partner.name if partner else row.party_name
+
+
 def scoped_notes(db, user, partner_id=None):
-    rows = db.scalars(select(ExperienceNote).order_by(ExperienceNote.created_at.desc())).all()
-    return [r for r in rows if note_visible(user, r) and (partner_id is None or r.partner_id == partner_id)]
+    query = select(ExperienceNote).order_by(ExperienceNote.created_at.desc())
+    if partner_id is not None:
+        query = query.where(ExperienceNote.partner_id == partner_id)
+    return [r for r in db.scalars(query) if note_visible(db, user, r)]
 
 
 def note_counts(notes):
@@ -129,7 +151,14 @@ class PartnerInput(BaseModel):
     client_account_id: str | None = None
 
 
-class NoteInput(BaseModel):
+class RiskDetails(BaseModel):
+    cause: str | None = Field(default=None, max_length=2000)
+    impact: str | None = Field(default=None, max_length=2000)
+    solution: str | None = Field(default=None, max_length=2000)
+    criticality: Criticality | None = None
+
+
+class NoteInput(RiskDetails):
     partner_id: str
     launch_id: str | None = None
     folder_slug: Literal['jaune', 'rose', 'bleu', 'vert'] | None = None
@@ -142,7 +171,8 @@ class NoteInput(BaseModel):
     status: Literal['open', 'resolved'] = 'open'
 
 
-class NoteChange(BaseModel):
+class NoteChange(RiskDetails):
+    partner_id: str | None = Field(default=None, min_length=1, max_length=36)
     folder_slug: Literal['jaune', 'rose', 'bleu', 'vert'] | None = None
     body: str | None = Field(default=None, min_length=12, max_length=2000)
     category: Literal['incident', 'retard', 'qualite', 'documentaire', 'modification', 'communication', 'retour', 'recommandation', 'autre'] | None = None
@@ -150,6 +180,13 @@ class NoteChange(BaseModel):
     recommendation: str | None = Field(default=None, max_length=2000)
     importance: Literal['information', 'surveiller', 'important', 'critique'] | None = None
     status: Literal['open', 'resolved'] | None = None
+    evidence_version_id: str | None = None
+    reason: str = Field(min_length=12, max_length=1000)
+
+
+class NoteValidation(BaseModel):
+    validation_status: Literal['pending', 'validated', 'rejected']
+    preventive_alert_enabled: bool = False
     reason: str = Field(min_length=12, max_length=1000)
 
 
@@ -193,6 +230,9 @@ def partners(q: str = '', party_type: str = '', launch_id: str = '', folder_slug
         if needle and not (exact or partial or similar):
             continue
         result.append({**scoped, 'match': 'exact' if exact else 'possible' if similar and not partial else 'partial' if partial else None})
+    if needle:
+        priority = {'exact': 0, 'partial': 1, 'possible': 2}
+        result.sort(key=lambda item: priority[item['match']])
     return result[:30 if needle else 200]
 
 
@@ -245,7 +285,7 @@ def partner_detail(partner_id: str, user: User = Depends(get_current_user), db: 
     launches = [db.get(Launch, lid) for lid in launch_ids]
     return {**scoped, 'aliases': [a.name for a in db.scalars(select(PartnerAlias).where(PartnerAlias.partner_id == row.id))],
             'order_count': len(launch_ids), 'orders': [{'id': l.id, 'name': l.name, 'order_ref': l.order_ref} for l in launches if l],
-            'counts': note_counts(notes), 'notes': [note_out(db, r) for r in notes]}
+            'counts': note_counts(notes), 'notes': [note_out(db, r, user) for r in notes]}
 
 
 @router.post('/api/workspace/partners/{partner_id}/client-account')
@@ -305,7 +345,7 @@ def vigilance(partner_id: str, user: User = Depends(get_current_user), db: Sessi
         raise HTTPException(404, 'Partenaire introuvable')
     notes = scoped_notes(db, user, partner_id)
     return {'partner': scoped, 'counts': note_counts(notes),
-            'items': [note_out(db, n) for n in notes if n.category != 'retour' and n.importance in ('surveiller', 'important', 'critique')][:10]}
+            'items': [note_out(db, n, user) for n in notes if n.category != 'retour' and n.importance in ('surveiller', 'important', 'critique')][:10]}
 
 
 @router.get('/api/workspace/business-memory/options')
@@ -317,8 +357,49 @@ def memory_options(user: User = Depends(get_current_user), db: Session = Depends
                           'folders': readable_folders(user, launch.id)} for launch in launches]}
 
 
+@router.get('/api/workspace/risk-alerts')
+def risk_alerts(partner_id: str | None = Query(None, min_length=1, max_length=36),
+                client_account_id: str | None = Query(None, min_length=1, max_length=36),
+                user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from .main import admin_only, must
+
+    must(user, 'launch.create')
+    must(user, 'launch.read')
+    if bool(partner_id) == bool(client_account_id):
+        raise HTTPException(422, 'Sélectionnez une fiche partenaire ou un compte Client')
+    if client_account_id:
+        admin_only(user)
+        partner = db.scalar(select(BusinessPartner).where(
+            BusinessPartner.client_account_id == client_account_id, BusinessPartner.party_type == 'client'))
+        if partner is None:
+            return {'partner': None, 'count': 0, 'items': []}
+    else:
+        partner = db.get(BusinessPartner, partner_id)
+        if partner is None or scoped_partner(db, user, partner) is None:
+            raise HTTPException(404, 'Partenaire introuvable')
+    query = select(ExperienceNote).where(
+        ExperienceNote.partner_id == partner.id, ExperienceNote.validation_status == 'validated',
+        ExperienceNote.preventive_alert_enabled.is_(True),
+        ExperienceNote.category.not_in(('retour', 'recommandation')),
+    )
+    rows = [row for row in db.scalars(query) if note_visible(db, user, row) and (row.recommendation or '').strip()]
+    rank = {'eleve': 3, 'moyen': 2, 'faible': 1}
+    rows.sort(key=lambda row: (rank.get(CRITICALITY.get(row.importance), 0),
+                              row.event_date or row.created_at.date(), row.created_at, row.id), reverse=True)
+    items = []
+    for row in rows[:10]:
+        launch = db.get(Launch, row.launch_id) if row.launch_id else None
+        items.append({'id': row.id, 'category': row.category, 'criticality': CRITICALITY.get(row.importance, 'faible'),
+                      'event_date': (row.event_date or row.created_at.date()).isoformat(), 'body': row.body,
+                      'recommendation': row.recommendation, 'status': row.status,
+                      'order_ref': (launch.order_ref or launch.name) if launch else None})
+    return {'partner': {'id': partner.id, 'name': partner.name, 'party_type': partner.party_type},
+            'count': len(rows), 'items': items}
+
+
 @router.get('/api/workspace/business-memory')
 def memory(q: str = '', party_type: str = '', category: str = '', importance: str = '', status: str = '',
+           criticality: Criticality | None = None, validation_status: Literal['pending', 'validated', 'rejected'] | None = None,
            launch_id: str = '', folder_slug: str = '',
            date_from: date | None = None, date_to: date | None = None, sort: str = 'date',
            user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -329,10 +410,12 @@ def memory(q: str = '', party_type: str = '', category: str = '', importance: st
     rows = [r for r in rows if (not party_type or r.party_type == party_type)
             and (not category or r.category == category) and (not importance or r.importance == importance)
             and (not status or r.status == status)
+            and (not criticality or r.importance in IMPORTANCE_GROUPS[criticality])
+            and (not validation_status or r.validation_status == validation_status)
             and (not launch_id or r.launch_id == launch_id) and (not folder_slug or r.folder_slug == folder_slug)
             and (not date_from or (r.event_date or r.created_at.date()) >= date_from)
             and (not date_to or (r.event_date or r.created_at.date()) <= date_to)
-            and (not needle or needle in norm(r.party_name + ' ' + r.body))]
+            and (not needle or needle in norm(note_partner_name(db, r) + ' ' + r.body))]
     if sort == 'importance':
         rank = {'critique': 0, 'important': 1, 'surveiller': 2, 'information': 3}
         rows.sort(key=lambda r: (rank.get(r.importance, 3), -(r.created_at.timestamp())))
@@ -343,7 +426,40 @@ def memory(q: str = '', party_type: str = '', category: str = '', importance: st
                         for row in db.scalars(select(BusinessPartner)))
     return {'stats': {'partners': partner_count,
                       'returns': len(all_rows), **note_counts(all_rows)},
-            'items': [note_out(db, r) for r in rows[:200]]}
+            'items': [note_out(db, r, user) for r in rows[:200]]}
+
+
+def note_values(payload, *, exclude, current_importance=None):
+    values = payload.model_dump(exclude_unset=True, exclude=exclude)
+    level = values.pop('criticality', None)
+    if level:
+        values['importance'] = current_importance if CRITICALITY.get(current_importance) == level else IMPORTANCE_GROUPS[level][0]
+    if 'body' in values and (not values['body'] or len(values['body'].strip()) < 12):
+        raise HTTPException(422, 'Description de 12 caractères minimum requise')
+    for field in ('cause', 'impact', 'solution', 'recommendation'):
+        if isinstance(values.get(field), str):
+            values[field] = values[field].strip() or None
+    return values
+
+
+def note_partner(db, user, partner_id, launch_id):
+    partner = db.get(BusinessPartner, partner_id) if partner_id else None
+    linked = bool(launch_id and db.scalar(select(LaunchPartner.id).where(
+        LaunchPartner.launch_id == launch_id, LaunchPartner.partner_id == partner_id)))
+    if not partner or (not linked and scoped_partner(db, user, partner) is None):
+        raise HTTPException(404, 'Partenaire introuvable')
+    return partner, linked
+
+
+def check_evidence(db, user, version_id, launch_id, folder_slug):
+    if not version_id:
+        return
+    version = db.get(DocumentVersion, version_id)
+    if (not version or version.deleted_at is not None or version.document.deleted_at is not None
+            or version.document.folder.launch_id != launch_id or version.document.folder.slug != folder_slug):
+        raise HTTPException(422, 'Justificatif indisponible ou hors du sous-dossier associé')
+    if folder_slug not in readable_folders(user, launch_id):
+        raise HTTPException(403, 'Justificatif inaccessible')
 
 
 @router.post('/api/workspace/business-memory', status_code=201)
@@ -357,21 +473,10 @@ def create_note(payload: NoteInput, user: User = Depends(get_current_user), db: 
         must_access(db, user, payload.launch_id)
         if payload.folder_slug and payload.folder_slug not in readable_folders(user, payload.launch_id):
             raise HTTPException(403, 'Accès interdit à ce sous-dossier')
-    partner = db.get(BusinessPartner, payload.partner_id)
-    linked_to_target = bool(payload.launch_id and db.scalar(select(LaunchPartner.id).where(
-        LaunchPartner.launch_id == payload.launch_id, LaunchPartner.partner_id == payload.partner_id)))
-    if not partner or (scoped_partner(db, user, partner) is None and not linked_to_target):
-        raise HTTPException(404, 'Partenaire introuvable')
-    if payload.evidence_version_id:
-        version = db.get(DocumentVersion, payload.evidence_version_id)
-        if not version or not payload.launch_id or version.document.folder.launch_id != payload.launch_id:
-            raise HTTPException(422, 'Justificatif hors de la commande associée')
-        if version.document.folder.slug != payload.folder_slug or version.document.folder.launch_id != payload.launch_id:
-            raise HTTPException(422, 'Justificatif hors du sous-dossier associé')
-        if version.document.folder.slug not in readable_folders(user, payload.launch_id):
-            raise HTTPException(403, 'Justificatif inaccessible')
-    row = ExperienceNote(partner_id=partner.id, party_type=partner.party_type, party_name=partner.name,
-                         author_id=user.id, **payload.model_dump(exclude={'partner_id'}))
+    partner, linked_to_target = note_partner(db, user, payload.partner_id, payload.launch_id)
+    check_evidence(db, user, payload.evidence_version_id, payload.launch_id, payload.folder_slug)
+    row = ExperienceNote(partner_id=partner.id, party_type=partner.party_type, party_name=partner.name[:150],
+                         author_id=user.id, **note_values(payload, exclude={'partner_id'}))
     db.add(row)
     if payload.launch_id and not linked_to_target:
         db.add(LaunchPartner(launch_id=payload.launch_id, partner_id=partner.id))
@@ -381,52 +486,96 @@ def create_note(payload: NoteInput, user: User = Depends(get_current_user), db: 
     audit(db, user, 'experience.note.create', 'experience_note', row.id,
           {'partner_id': partner.id, 'launch_id': row.launch_id, 'folder_slug': row.folder_slug})
     db.commit()
-    return note_out(db, row)
+    return note_out(db, row, user)
 
 
 @router.patch('/api/workspace/business-memory/{note_id}')
 def change_note(note_id: str, payload: NoteChange, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     rights(user, db)
-    row = db.get(ExperienceNote, note_id)
-    if not row or not note_visible(user, row):
+    row = db.get(ExperienceNote, note_id, with_for_update=True)
+    if not row or not note_visible(db, user, row):
         raise HTTPException(404, 'Retour introuvable')
     if not is_chief(user) and row.author_id != user.id:
         raise HTTPException(403, 'Seul l’auteur peut corriger son retour')
-    values = payload.model_dump(exclude_unset=True, exclude={'reason'})
+    reason = payload.reason.strip()
+    if len(reason) < 12:
+        raise HTTPException(422, 'Motif de 12 caractères minimum requis')
+    values = note_values(payload, exclude={'reason'}, current_importance=row.importance)
     if not values:
         raise HTTPException(422, 'Aucune modification')
+    if any(key in values and values[key] is None for key in ('category', 'importance', 'status')):
+        raise HTTPException(422, 'Catégorie, criticité et statut requis')
     if 'folder_slug' in values:
         if not is_chief(user):
             raise HTTPException(403, 'Le classement de sous-dossier est réservé au chef')
         if not row.launch_id or not values['folder_slug']:
             raise HTTPException(422, 'Un retour classé doit conserver sa commande et son sous-dossier')
+    if {'folder_slug', 'evidence_version_id'} & values.keys():
+        check_evidence(db, user, values.get('evidence_version_id', row.evidence_version_id),
+                       row.launch_id, values.get('folder_slug', row.folder_slug))
+    if 'partner_id' in values and values['partner_id'] != row.partner_id:
+        partner, linked = note_partner(db, user, values['partner_id'], row.launch_id)
+        values.update(party_type=partner.party_type, party_name=partner.name[:150])
+        if row.launch_id and not linked:
+            db.add(LaunchPartner(launch_id=row.launch_id, partner_id=partner.id))
+        partner.last_activity = utcnow()
+    values = {key: value for key, value in values.items() if getattr(row, key) != value}
+    if not values:
+        return note_out(db, row, user)
     previous = {key: getattr(row, key) for key in values}
     for key, value in values.items():
         setattr(row, key, value)
+    if values.keys() - {'status'}:
+        row.validation_status = 'pending'
+        row.preventive_alert_enabled = False
     row.updated_at = utcnow()
     action = 'close' if values.get('status') == 'resolved' else 'update'
-    db.add(ExperienceDecision(note_id=row.id, actor_id=user.id, action=action, reason=payload.reason.strip()))
+    db.add(ExperienceDecision(note_id=row.id, actor_id=user.id, action=action, reason=reason))
     from .main import audit
     audit(db, user, f'experience.note.{action}', 'experience_note', row.id,
           {'fields': list(values), 'previous_status': previous.get('status'), 'reason': payload.reason.strip()})
     db.commit()
-    return note_out(db, row)
+    return note_out(db, row, user)
+
+
+@router.post('/api/workspace/business-memory/{note_id}/validation')
+def validate_note(note_id: str, payload: NoteValidation, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from .main import admin_only, audit
+    admin_only(user)
+    row = db.get(ExperienceNote, note_id, with_for_update=True)
+    if not row or not note_visible(db, user, row):
+        raise HTTPException(404, 'Retour introuvable')
+    reason = payload.reason.strip()
+    if len(reason) < 12:
+        raise HTTPException(422, 'Motif de 12 caractères minimum requis')
+    if payload.preventive_alert_enabled and (payload.validation_status != 'validated'
+                                            or not row.partner_id or not (row.recommendation or '').strip()):
+        raise HTTPException(422, 'Un retour validé, un partenaire et une action préventive sont requis')
+    if (row.validation_status, row.preventive_alert_enabled) != (payload.validation_status, payload.preventive_alert_enabled):
+        row.validation_status = payload.validation_status
+        row.preventive_alert_enabled = payload.preventive_alert_enabled
+        row.updated_at = utcnow()
+        db.add(ExperienceDecision(note_id=row.id, actor_id=user.id, action=f'validation_{row.validation_status}', reason=reason))
+        audit(db, user, 'experience.note.validation', 'experience_note', row.id,
+              {'status': row.validation_status, 'preventive_alert_enabled': row.preventive_alert_enabled})
+        db.commit()
+    return note_out(db, row, user)
 
 
 @router.get('/api/workspace/business-memory/{note_id}')
 def get_note(note_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     rights(user, db)
     row = db.get(ExperienceNote, note_id)
-    if not row or not note_visible(user, row):
+    if not row or not note_visible(db, user, row):
         raise HTTPException(404, 'Retour introuvable')
-    return note_out(db, row)
+    return note_out(db, row, user)
 
 
 @router.get('/api/workspace/business-memory/{note_id}/decisions')
 def decisions(note_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     rights(user, db)
     row = db.get(ExperienceNote, note_id)
-    if not row or not note_visible(user, row):
+    if not row or not note_visible(db, user, row):
         raise HTTPException(404, 'Retour introuvable')
     return [{'action': d.action, 'reason': d.reason, 'actor': db.get(User, d.actor_id).name,
              'created_at': d.created_at.isoformat()} for d in db.scalars(select(ExperienceDecision).where(

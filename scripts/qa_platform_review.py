@@ -136,8 +136,52 @@ def start_server(env):
     raise RuntimeError('Serveur de recette non prêt')
 
 
+def start_recipe_server(env):
+    """Start Uvicorn directly so a browser recipe leaves the desktop server alone."""
+    import httpx
+
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+    base = f'http://127.0.0.1:{port}'
+    runtime = secrets.token_hex(12)
+    log_path = Path(env['FRAMATEX_DATA_DIR']) / 'recipe-server.log'
+    child_env = {**env, 'FRAMATEX_RUNTIME_ID': runtime}
+    child_env.pop('FRAMATEX_SECRET_INPUT', None)
+    with log_path.open('w', encoding='utf-8') as log:
+        server = subprocess.Popen([sys.executable, '-m', 'uvicorn', 'app.main:app',
+                                   '--host', '127.0.0.1', '--port', str(port)],
+                                  cwd=ROOT, env=child_env, stdout=log, stderr=log)
+    try:
+        with httpx.Client(timeout=1, trust_env=False) as client:
+            deadline = time.monotonic() + 20
+            while server.poll() is None and time.monotonic() < deadline:
+                try:
+                    response = client.get(base + '/api/health')
+                    if response.is_success and response.json().get('runtime_id') == runtime:
+                        return server, base
+                except (httpx.TransportError, ValueError):
+                    pass
+                time.sleep(.1)
+        raise RuntimeError('Serveur de recette non prêt : ' + log_path.read_text(encoding='utf-8', errors='replace')[-3000:])
+    except BaseException:
+        stop_recipe_server(server)
+        raise
+
+
+def stop_recipe_server(server):
+    if server.poll() is not None:
+        return
+    if os.name == 'nt':
+        # The venv launcher can hold the real interpreter in a separate PID.
+        subprocess.run(['taskkill.exe', '/PID', str(server.pid), '/T', '/F'], capture_output=True, timeout=10)
+    else:
+        server.terminate()
+    server.wait(timeout=10)
+
+
 @contextmanager
-def platform_server(qa):
+def platform_server(qa, start=start_server, stop=None):
     """Base vierge migrée, administrateur et dossiers A–E, serveur Uvicorn réel.
 
     Les mots de passe sont générés en mémoire pour la durée de la recette ; aucun
@@ -167,17 +211,21 @@ def platform_server(qa):
             admin_user = db.query(User).filter_by(email='recette@framatex.test').one()
             ids = seed(db, admin_user)
         env['FRAMATEX_SECRET_INPUT'] = password
-        server, base = start_server(env)
+        server, base = start(env)
         env.pop('FRAMATEX_SECRET_INPUT', None)
+        ctx = SimpleNamespace(base=base, password=password, ids=ids, tmp=tmp, env=env, server=server)
         try:
-            yield SimpleNamespace(base=base, password=password, ids=ids, tmp=tmp, env=env, server=server)
+            yield ctx
         finally:
-            server.terminate()
-            try:
-                server.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                server.kill()
-                server.wait(timeout=5)
+            if stop:
+                stop(ctx.server)
+            else:
+                server.terminate()
+                try:
+                    server.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    server.kill()
+                    server.wait(timeout=5)
         run_migration_copy(qa, tmp, env)
 
 
@@ -235,10 +283,10 @@ def run_migration_copy(qa, tmp, env):
 def run_migration_postgresql(qa, env):
     """PostgreSQL : la base de recette remplie est remise à niveau deux fois par Alembic (outil
     d'exploitation `python -m app.db upgrade`) ; aucune ligne ne doit bouger."""
-    from sqlalchemy import create_engine, text
+    from sqlalchemy import text
+    from app.core import engine
     tables = ['users', 'launches', 'documents', 'document_versions', 'audit_events', 'client_accounts',
               'client_order_requests', 'client_document_requests', 'client_shared_documents', 'document_search_index']
-    engine = create_engine(env['DATABASE_URL'].replace('postgresql://', 'postgresql+psycopg://', 1))
     def counts():
         with engine.connect() as conn:
             return {t: conn.execute(text(f'SELECT count(*) FROM {t}')).scalar_one() for t in tables}

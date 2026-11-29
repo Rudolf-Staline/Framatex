@@ -35,7 +35,8 @@ REVISIONS = ('0001_baseline', '0002_launch_scope', '0003_pilot_reports', '0004_c
              '0008_optional_rules', '0009_visible_checklist_duplicates', '0010_document_intake',
              '0011_business_memory', '0012_document_intelligence', '0012b_document_search',
              '0013_access_management', '0014_business_memory_folder_access',
-             '0015_document_soft_deletion', '0016_order_sheet', '0017_optional_documents', '0018_document_purge', '0019_idempotency')
+             '0015_document_soft_deletion', '0016_order_sheet', '0017_optional_documents', '0018_document_purge',
+             '0019_idempotency', '0020_business_memory_risk')
 
 
 def _versions(conn):
@@ -46,7 +47,7 @@ def _versions(conn):
 def migrate():
     """Applique les révisions manquantes.
 
-    SQLite : migrateur historique (0001→0019) sous verrou de fichier.
+    SQLite : migrateur historique sous verrou de fichier.
     PostgreSQL : révisions Alembic (migrations/versions) sous verrou consultatif PostgreSQL : un seul
     processus migre ; les autres attendent puis constatent la base à jour."""
     if engine.dialect.name == 'postgresql':
@@ -368,6 +369,17 @@ def _migrate():
             conn.execute(text('CREATE INDEX IF NOT EXISTS ix_idempotency_keys_created_at ON idempotency_keys (created_at)'))
             conn.execute(text('INSERT INTO schema_migrations VALUES (:v, :d)'),
                          {'v':'0019_idempotency','d':datetime.now(timezone.utc).isoformat()})
+        if '0020_business_memory_risk' not in done:
+            cols = {c['name'] for c in inspect(conn).get_columns('internal_experience_notes')}
+            for key, ddl in (
+                ('cause', 'TEXT'), ('impact', 'TEXT'), ('solution', 'TEXT'),
+                ('validation_status', "VARCHAR(12) NOT NULL DEFAULT 'pending'"),
+                ('preventive_alert_enabled', 'BOOLEAN NOT NULL DEFAULT 0'),
+            ):
+                if key not in cols:
+                    conn.execute(text(f'ALTER TABLE internal_experience_notes ADD COLUMN {key} {ddl}'))
+            conn.execute(text('INSERT INTO schema_migrations VALUES (:v, :d)'),
+                         {'v': '0020_business_memory_risk', 'd': datetime.now(timezone.utc).isoformat()})
         # Defensive consistency check: pre-0.15 historical tables stay untouched.
         cols = {c['name'] for c in inspect(conn).get_columns('launches')}
         if 'restricted' not in cols or 'launch_members' not in inspect(conn).get_table_names():

@@ -56,11 +56,12 @@ openNewLaunch = function() {
   modal('Nouveau Dossier Jaune', `<form id="new-launch-form" novalidate><p class="modal-desc">Seul le nom est obligatoire : les autres informations peuvent être complétées plus tard. Les quatre sous-dossiers sont créés automatiquement.</p>
     <div id="sheet-error" role="alert"></div>${sheetForm({}, null, true)}
     <div class="modal-actions"><button class="secondary" type="button" id="cancel-modal">Annuler</button><button class="primary" type="submit">${icon('plus')} Créer le dossier</button></div></form>`, true);
+  const form = overlay.querySelector('#new-launch-form');
   overlay.querySelector('.modal')?.classList.add('sheet-modal');
   overlay.querySelector('#cancel-modal').onclick = closeModal;
   sheetClients().then(list => {
-    const slot = overlay.querySelector('#sheet-client_account_id');
-    if (!list || !slot) return;
+    const slot = form.querySelector('#sheet-client_account_id');
+    if (!list || !form.isConnected || !slot) return;
     clients = list;
     slot.outerHTML = `<select id="sheet-client_account_id"><option value="">Non rattaché</option>${list.map(c => `<option value="${e(c.id)}">${e(c.client_code)} · ${e(c.raison_sociale)}</option>`).join('')}</select>`;
   });
@@ -81,8 +82,12 @@ openNewLaunch = function() {
 };
 // Valeurs renseignées du formulaire de création (aussi utilisées par les modules qui le complètent).
 function sheetCreateValues() {
-  const editable = Boolean(overlay.querySelector('select#sheet-client_account_id'));
-  return Object.fromEntries(Object.entries(sheetRead(overlay, editable, true)).filter(([, value]) => value !== null));
+  const form = overlay.querySelector('#new-launch-form');
+  const editable = Boolean(form.querySelector('select#sheet-client_account_id'));
+  const values = Object.fromEntries(Object.entries(sheetRead(form, editable, true)).filter(([, value]) => value !== null));
+  const partnerIds = new FormData(form).getAll('partner_id').filter(Boolean);
+  if (partnerIds.length) values.partner_ids = partnerIds;
+  return values;
 }
 
 async function sheetEdit(launchId) {

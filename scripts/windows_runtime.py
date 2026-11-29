@@ -72,6 +72,13 @@ def parse_netstat(lines):
     return listeners
 
 
+def owns_listening_socket(listeners, port, worker_pid, process_pid, supervisor_pid):
+    # WSADuplicateSocket may leave Windows reporting the creating supervisor
+    # as the listener. The independent health probe still verifies the worker.
+    return any(socket['address'] == HOST and socket['port'] == port
+               and socket['pid'] in (worker_pid, process_pid, supervisor_pid) for socket in listeners)
+
+
 def windows_snapshot():
     # Fixed command, no interpolated paths/passwords. One CIM query for the whole
     # process graph, rather than a slow query per PID. Bounded diagnostic cost.
@@ -509,7 +516,7 @@ def supervise(port=8000, demo_email=None, no_browser=False, check_only=False):
                         # instance; Windows additionally records all socket owners.
                         if os.name == 'nt':
                             listeners = windows_snapshot()['listeners']
-                            assert any(s['port'] == port and s['pid'] in (worker_pid, server.pid) for s in listeners), 'Socket LISTENING absent'
+                            assert owns_listening_socket(listeners, port, worker_pid, server.pid, os.getpid()), 'Socket LISTENING absent'
                         sample.update(at=offset, elapsed=round(time.monotonic() - epoch, 2), ok=True)
                         report['health'].append(sample)
                         emit(f"T+{offset:02d}s : PID {worker_pid} identique, LISTENING, /api/health 200 ({sample['ms']} ms)")

@@ -125,7 +125,11 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
             identifier = f"S{len(indexed) + 1}"
             indexed[identifier] = fact
             identifiers.append(identifier)
-            if not section.ordered and section.title not in {"Priorités métier", "Guide local"} and len(candidates) < 40:
+            # Extracts and incident narratives are rendered from local sources.
+            # Access to a document is not consent to send it to a provider.
+            if (not section.ordered and section.title not in {"Priorités métier", "Guide local"}
+                    and not fact.document_id and not fact.note_id and fact.area not in {"mail", "approvals"}
+                    and len(candidates) < 40):
                 candidates.append({"id": identifier, "fact": fact.text, "topic": section.title})
         grouped.append((section, identifiers))
 

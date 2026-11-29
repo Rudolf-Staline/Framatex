@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _run_core(env):
     return subprocess.run(
-        [sys.executable, "-c", "import app.core"], cwd=ROOT, env=env,
-        capture_output=True, text=True, timeout=20,
+        [sys.executable, "-c", "import app.core"], cwd=ROOT, env={**env, "PYTHONIOENCODING": "utf-8"},
+        capture_output=True, encoding="utf-8", timeout=20,
     )
 
 

@@ -969,6 +969,12 @@ app.include_router(client_workflow_router)
 from .document_intake_routes import router as document_intake_router
 app.include_router(document_intake_router)
 
+from .document_control_routes import router as document_control_router
+app.include_router(document_control_router)
+
+from .risk_routes import router as risk_router
+app.include_router(risk_router)
+
 from .document_deletion_routes import router as document_deletion_router
 app.include_router(document_deletion_router)
 

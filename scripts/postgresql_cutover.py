@@ -18,6 +18,7 @@ import sys
 import tempfile
 import uuid
 import zipfile
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse, urlunparse
@@ -56,12 +57,12 @@ def assert_server_stopped(host: str = "127.0.0.1", first: int = 8000, last: int 
 
 def sqlite_snapshot(source: Path, destination: Path) -> str:
     before = sha256(source)
-    with sqlite3.connect(f"file:{source}?mode=ro", uri=True) as origin, sqlite3.connect(destination) as target:
+    with closing(sqlite3.connect(f"file:{source}?mode=ro", uri=True)) as origin, closing(sqlite3.connect(destination)) as target:
         origin.backup(target)
     after = sha256(source)
     if before != after:
         raise RuntimeError("La base SQLite source a changé pendant la copie. Arrêtez FRAMATEX et recommencez.")
-    with sqlite3.connect(destination) as database:
+    with closing(sqlite3.connect(destination)) as database:
         integrity = database.execute("PRAGMA integrity_check").fetchone()[0]
     if integrity != "ok":
         raise RuntimeError(f"Copie SQLite incohérente : integrity_check={integrity}")
@@ -70,7 +71,7 @@ def sqlite_snapshot(source: Path, destination: Path) -> str:
 
 def referenced_files(database: Path) -> list[dict]:
     rows: list[dict] = []
-    with sqlite3.connect(f"file:{database}?mode=ro", uri=True) as connection:
+    with closing(sqlite3.connect(f"file:{database}?mode=ro", uri=True)) as connection:
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         for table, folder in VERSION_TABLES:
             if table not in tables:
@@ -103,7 +104,7 @@ def inspect_source(sqlite_path: Path, data_dir: Path) -> dict:
                 if actual != item["sha256"]:
                     anomalies.append({"type": "sha256_différent", "table": item["table"], "fichier": str(path),
                                       "attendu": item["sha256"], "obtenu": actual})
-        with sqlite3.connect(copy) as connection:
+        with closing(sqlite3.connect(copy)) as connection:
             tables = {row[0] for row in connection.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'document_content_fts_%'")}
             counts = {table: connection.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0] for table in sorted(tables)}

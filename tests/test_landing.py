@@ -84,7 +84,7 @@ def test_landing_premium_navigation_and_real_team_photo():
             assert served.status_code == 200 and served.headers['content-type'].startswith('image/'), name
         assert 'Équipe réunie autour d’une table de travail' in html
         assert 'btn btn-primary hero-cta' in html
-        css = client.get('/assets/landing/landing.css?v=landing-premium-1').text
+        css = client.get('/assets/landing/landing.css?v=landing-premium-1').text.replace('\r\n', '\n')
         assert '--landing-serif' in css
         assert '.site-header {\n  position: sticky; top: 0; z-index: 50;\n  background: var(--navy);' in css
 

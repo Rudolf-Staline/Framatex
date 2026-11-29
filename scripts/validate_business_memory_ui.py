@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
-from qa_platform_review import QA, platform_server, start_server, H, write_report
+from qa_platform_review import QA, platform_server, start_recipe_server, stop_recipe_server, H, write_report
 from demo_full_platform import Browser, internal_login
 from windows_runtime import browser_executable
 
@@ -24,29 +24,49 @@ def run(qa, browser, server, captures):
         expect(page.locator('h1')).to_contain_text('Mémoire métier')
         expect(page.locator('#bm-add')).to_be_visible()
         qa.check('Mémoire navigateur','Page et bouton Ajouter un retour',True)
-        def add(category,body,launch=None,importance='important'):
+        def add(category,body,launch=None,criticality='eleve'):
             page.locator('#bm-add').click()
+            if launch:
+                page.select_option('#bm-launch',launch)
+                expect(page.locator('#bm-folder')).to_have_value('jaune')
             page.select_option('#bm-type','fournisseur')
             page.fill('#bm-partner-search','Tissage Atlas Recette')
             page.locator('[data-bm-results] [data-bm-id], [data-bm-results] [data-bm-new]').first.wait_for()
             if category=='retard':
                 page.locator('[data-bm-results] [data-bm-new]').click()
+                expect(page.locator('[data-bm-results] [data-bm-new]')).to_have_count(0)
             else:
                 page.locator('[data-bm-results] [data-bm-id]').first.click()
-            if launch:
-                page.select_option('#bm-launch',launch)
-                expect(page.locator('#bm-folder')).to_have_value('jaune')
             page.select_option('#bm-category',category)
-            page.select_option('#bm-importance',importance)
+            page.select_option('#bm-criticality',criticality)
             page.fill('#bm-body',body)
+            page.fill('#bm-solution','Le contrôle a été refait sur le lot concerné.')
             page.fill('#bm-recommendation','Vérifier la confirmation avant toute nouvelle commande.')
             page.locator('#bm-note-form button[type=submit]').click()
             expect(page.locator('#bm-results')).to_contain_text(body)
         add('retard','Livraison reçue avec douze jours de retard.',server.ids['B'])
         add('documentaire','Certificat transmis après la date demandée.',server.ids['B'])
-        add('retour','Équipe réactive lors de la dernière livraison.',server.ids['B'],'information')
+        add('retour','Équipe réactive lors de la dernière livraison.',server.ids['B'],'faible')
         page.fill('#q','Tissage Atlas Recette')
         expect(page.locator('#bm-results .bm-note')).to_have_count(3)
+        high_risk=page.locator('#bm-results .bm-note',has_text='Retard de livraison')
+        expect(high_risk).to_contain_text('Solution appliquée')
+        high_risk.locator('[data-bm-validate]').click()
+        page.select_option('#bm-validation-status','validated')
+        page.check('#bm-alert')
+        page.fill('#bm-validation-reason','Contrôle de recette effectué sur le lot fictif.')
+        page.locator('#bm-validation button[type=submit]').click()
+        expect(high_risk).to_contain_text('Alerte préventive activée')
+        page.locator('#bm-filters .fx-filter-toggle').click()
+        page.select_option('#validation_status','validated')
+        page.select_option('#criticality','eleve')
+        expect(page.locator('#bm-results .bm-note')).to_have_count(1)
+        page.select_option('#validation_status','rejected')
+        expect(page.locator('#bm-results')).to_contain_text('Aucun retour correspondant aux filtres.')
+        page.select_option('#validation_status','')
+        page.select_option('#criticality','')
+        expect(page.locator('#bm-results .bm-note')).to_have_count(3)
+        qa.check('Mémoire navigateur','Validation, indicateur, filtres et état vide',True)
         page.locator('[data-bm-partner]').first.click()
         expect(page.locator('.bm-sheet .bm-note')).to_have_count(3)
         page.screenshot(path=str(captures/'1440-fiche-partenaire.png'),full_page=True)
@@ -69,6 +89,17 @@ def run(qa, browser, server, captures):
         page.fill('#l-name','Nouvelle commande fournisseur mémoire')
         page.fill('#bm-launch-supplier','Tissage Atlas Recette')
         page.locator('[data-bm-id]').first.click()
+        preventive=page.locator('[data-risk-production] .bm-risk-alert')
+        expect(preventive).to_contain_text('Livraison reçue avec douze jours de retard.')
+        expect(preventive).to_contain_text('Vérifier la confirmation')
+        expect(preventive).to_contain_text('Criticité : Élevé')
+        page.select_option('#bm-launch-kind','atelier')
+        expect(preventive).to_have_count(0)
+        page.select_option('#bm-launch-kind','fournisseur')
+        page.fill('#bm-launch-supplier','Tissage Atlas Recette')
+        page.locator('[data-bm-id]').first.click()
+        expect(preventive).to_be_visible()
+        qa.check('Mémoire navigateur','Alerte préventive avant création, effacée au changement de type',True)
         page.locator('#new-launch-form button[type=submit]').click()
         expect(page.locator('.bm-context')).to_contain_text('Historique du fournisseur')
         expect(page.locator('.bm-context')).to_contain_text('retard(s)')
@@ -117,9 +148,9 @@ def run(qa, browser, server, captures):
         assert not view.errors and not failures,(view.errors,failures)
         qa.check('Mémoire navigateur','Aucune erreur JavaScript ou réseau',True)
     finally:view.close()
-    # The same SQLite directory is reopened by a new Uvicorn process.
-    server.server.terminate();server.server.wait(timeout=10)
-    server.server,server.base=start_server(server.env)
+    # Le même schéma PostgreSQL est chargé par un nouveau processus Uvicorn.
+    stop_recipe_server(server.server)
+    server.server,server.base=start_recipe_server(server.env)
     import httpx
     with httpx.Client(base_url=server.base,headers=H,timeout=20) as api:
         assert api.post('/api/auth/login',json={'email':'recette@framatex.test','password':server.password}).status_code==200
@@ -133,7 +164,7 @@ def main():
     parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path,required=True)
     args=parser.parse_args();captures=args.output/'captures';captures.mkdir(parents=True,exist_ok=True)
     qa=QA()
-    with platform_server(qa) as server,sync_playwright() as playwright:
+    with platform_server(qa, start=start_recipe_server, stop=stop_recipe_server) as server,sync_playwright() as playwright:
         browser=playwright.chromium.launch(executable_path=browser_executable(),headless=True)
         try:run(qa,browser,server,captures)
         finally:browser.close()
