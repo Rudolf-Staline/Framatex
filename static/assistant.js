@@ -1,4 +1,4 @@
-/* Framatex Assist — guide local et conversation avec sources. */
+/* Guide de prise en main et chatbot métier. */
 'use strict';
 const FRAMAT_GUIDE_QUICK = [
  ['Où déposer une facture ?', 'Déposer une facture','folder'],
@@ -6,22 +6,29 @@ const FRAMAT_GUIDE_QUICK = [
  ['Comment vérifier une exigence client ?', 'Exigences client','file'],
  ['Comment retrouver une pièce ?', 'Retrouver un document','search'],
  ['Expliquer le statut d’un dossier', 'Comprendre un statut','info'],
+ ['Comment consulter la mémoire métier ?', 'Consulter la mémoire métier','info'],
+];
+const FRAMAT_BUSINESS_QUICK = [
+ ['Liste les commandes consultables', 'Lister les commandes','folder'],
+ ['Quelles pièces manquent pour cette commande ?', 'Pièces manquantes','file'],
+ ['Quels retours d’expérience avons-nous sur cette commande ?', 'Mémoire métier','search'],
  ['Quelles sont les anomalies et les priorités ?', 'Analyser les priorités','activity'],
 ];
-let assistantThread = [];
+const assistantThreads = {assistant: [], chatbot: []};
 let assistantContextLaunch = null;
+let guideContextLaunch = null;
 let assistantConversation = null;
-let assistantRailConversation = null;
 let assistantGeneration = 0;
 function resetAssistant(){
- assistantThread=[];assistantContextLaunch=null;assistantConversation=null;assistantRailConversation=null;assistantGeneration++;
+ assistantThreads.assistant=[];assistantThreads.chatbot=[];
+ assistantContextLaunch=null;guideContextLaunch=null;assistantConversation=null;assistantGeneration++;
 }
 function openGuide(){return assistantPage()}
-function assistantQuickButtons(className='assistant-quick-chip'){
- return FRAMAT_GUIDE_QUICK.map(([question,label,ico])=>`<button type="button" class="${className}" data-assistant-question="${e(question)}">${icon(ico)} ${e(label)}</button>`).join('');
+function assistantQuickButtons(business){
+ return (business?FRAMAT_BUSINESS_QUICK:FRAMAT_GUIDE_QUICK).map(([question,label,ico])=>`<button type="button" class="assistant-quick-chip" data-assistant-question="${e(question)}">${icon(ico)} ${e(label)}</button>`).join('');
 }
 function guideNavigation(response){
- return response?.destination?`<button class="assistant-followup" type="button" data-guide-destination>${icon('folder')} Ouvrir la rubrique ${icon('arrow')}</button>`:'';
+ return response?.destination?`<button class="assistant-followup" type="button" data-guide-destination>${icon('folder')} ${response.destination==='assistant'?'Ouvrir l’assistant de prise en main':'Ouvrir la rubrique'} ${icon('arrow')}</button>`:'';
 }
 const ASSISTANT_BADGES=Object.freeze({
  missing:'Manquant',pending_validation:'À valider',to_verify:'À vérifier',incompatible:'Incompatible',
@@ -82,7 +89,10 @@ function bindGuideNavigation(bubble,response){
 }
 function paintAssistantThread(revealResponse=false){
  const area=app.querySelector('#assistant-thread');if(!area)return;
- area.innerHTML=`<div class="assistant-msg assistant-msg-bot"><span class="assistant-msg-avatar">${icon('layers')}</span><div class="assistant-bubble"><strong>Bonjour !</strong><p>Je peux vous guider dans Framatex, retrouver une rubrique, expliquer une procédure ou consulter la mémoire métier. Que souhaitez-vous faire ?</p></div></div>`+assistantThread.map(item=>guideMessage(item.kind,item.text,item.response)).join('');
+ const business=state.view==='chatbot';
+ const assistantThread=assistantThreads[business?'chatbot':'assistant'];
+ const greeting=business?'Posez une question sur une commande, ses pièces ou les retours d’expérience.':'Demandez comment utiliser une fonction ou retrouver une rubrique.';
+ area.innerHTML=`<div class="assistant-msg assistant-msg-bot"><span class="assistant-msg-avatar">${icon('layers')}</span><div class="assistant-bubble"><strong>Bonjour !</strong><p>${greeting}</p></div></div>`+assistantThread.map(item=>guideMessage(item.kind,item.text,item.response)).join('');
  area.querySelectorAll('.assistant-msg').forEach((message,index)=>{
   const response=assistantThread[index-1]?.response;
   if(response)bindGuideNavigation(message,response);
@@ -96,6 +106,9 @@ function revealAssistantMessage(area,message){
 async function askGuide(question, area='assistant'){
  const q=String(question||'').trim();if(q.length<2||q.length>1000)return;
  const isMain=area==='assistant';
+ const view=state.view;
+ const business=isMain&&view==='chatbot';
+ const assistantThread=assistantThreads[business?'chatbot':'assistant'];
  const generation=assistantGeneration;
  const input=app.querySelector(isMain?'#assistant-question':'#rail-question');
  const form=app.querySelector(isMain?'#assistant-form':'#rail-form');
@@ -112,15 +125,18 @@ async function askGuide(question, area='assistant'){
   }
  }
  try{
-  const response=await api('/api/assistant/chat',{method:'POST',body:JSON.stringify({
-   question:q,launch_id:isMain?assistantContextLaunch:null,conversation:isMain?assistantConversation:assistantRailConversation
-  })});
-  if(generation!==assistantGeneration||!state.me)return;
-  if(Object.hasOwn(response,'conversation')){
-   if(isMain){assistantContextLaunch=null;assistantConversation=response.conversation}
-   else if(form?.isConnected)assistantRailConversation=response.conversation;
+  const endpoint=business?'/api/assistant/chat?business_only=true':'/api/assistant/guide';
+  const payload=business?{question:q,launch_id:assistantContextLaunch,conversation:assistantConversation}
+    :{question:q,launch_id:isMain?guideContextLaunch:null};
+  const response=await api(endpoint,{method:'POST',body:JSON.stringify(payload)});
+  if(generation!==assistantGeneration||!state.me||(isMain&&assistantThreads[view]!==assistantThread))return;
+  if(business&&Object.hasOwn(response,'conversation')){
+   assistantContextLaunch=null;assistantConversation=response.conversation;
   }
-  if(isMain){assistantThread.push({kind:'bot',text:response.answer,response});paintAssistantThread(true)}
+  if(isMain){
+   assistantThread.push({kind:'bot',text:response.answer,response});
+   if(state.view===view)paintAssistantThread(true);
+  }
   else if(miniResult){
    const b=miniResult.querySelector('.assistant-bubble');
    b.innerHTML=assistantResponseContent(response);
@@ -128,33 +144,66 @@ async function askGuide(question, area='assistant'){
    miniResult.classList.remove('pending');revealAssistantMessage(miniResult.parentElement,miniResult);
   }
  }catch(err){
-  if(generation!==assistantGeneration||!state.me||err.cancelled)return;
-  if(isMain){assistantThread.push({kind:'bot',text:'Impossible de traiter cette question pour le moment. '+(err.message||'')});paintAssistantThread()}
+  if(generation!==assistantGeneration||!state.me||err.cancelled||(isMain&&assistantThreads[view]!==assistantThread))return;
+  if(isMain){assistantThread.push({kind:'bot',text:'Impossible de traiter cette question pour le moment. '+(err.message||'')});if(state.view===view)paintAssistantThread()}
   else if(miniResult)miniResult.querySelector('.assistant-bubble').textContent=err.message||'Réponse indisponible.';
  }finally{
   if(form)form.dataset.busy='0';if(input)input.disabled=false;if(submit)submit.disabled=false;
-  if(input){input.value='';input.focus({preventScroll:true})}
+  if(input?.isConnected){input.value='';input.focus({preventScroll:true})}
  }
 }
 function bindInlineAssistant(){
- assistantRailConversation=null;
  const form=app.querySelector('#rail-form');
  form?.addEventListener('submit',ev=>{ev.preventDefault();askGuide(form.querySelector('input')?.value,'rail')});
  app.querySelectorAll('[data-rail-question]').forEach(b=>b.addEventListener('click',()=>askGuide(b.dataset.railQuestion,'rail')));
 }
-async function assistantPage(){
- if(state.view==='detail'&&state.detail?.id)assistantContextLaunch=state.detail.id;
- state.view='assistant';
- if(!state.launches?.length)try{state.launches=await api('/api/launches')}catch{state.launches=[]}
- const recent=state.launches.slice(0,3);
- mount(`<div class="assistant-page"><div class="assistant-main"><div class="assistant-page-heading"><div><div class="page-kicker"><span class="assistant-page-dot"></span> VOTRE ASSISTANT DOCUMENTAIRE</div><h1>Framatex <span>Assist</span></h1><p>Je vous aide à retrouver une information, comprendre une procédure<br> ou naviguer dans Framatex.</p></div><button type="button" id="assistant-reset" class="secondary">${icon('plus')} Nouvelle conversation</button></div><div class="assistant-thread" id="assistant-thread" role="log" aria-live="polite" aria-label="Conversation"></div><div class="assistant-composer-sticky"><div class="assistant-quick">${assistantQuickButtons()}</div><form id="assistant-form" class="assistant-chat-form"><label for="assistant-question" class="sr-only">Votre question</label>${icon('file')}<textarea id="assistant-question" rows="2" autocomplete="off" maxlength="1000" minlength="2" required placeholder="Écrivez votre question…"></textarea><button type="submit" aria-label="Envoyer">${icon('arrow')}</button></form><small>Réponses basées sur les procédures locales et les données accessibles.</small></div></div><aside class="assistant-context"><section class="assistant-context-card assistant-context-top"><span class="assistant-context-brand">${icon('layers')}</span><div><span class="section-index">CONTEXTE DANS FRAMATEX</span><h3>Framatex Assist <i class="chat-online"></i></h3><p>Connecté à votre espace de travail</p></div></section><section class="assistant-context-card"><span class="section-index">RUBRIQUES FRÉQUENTES</span><div class="assistant-context-links"><button data-assistant-question="Où déposer une facture ?">${icon('folder')}<span><strong>Déposer une facture</strong><small>Procédure et emplacements</small></span>${icon('arrow')}</button><button data-assistant-question="Comment retrouver une pièce ?">${icon('search')}<span><strong>Rechercher un document</strong><small>Filtres et critères</small></span>${icon('arrow')}</button><button data-assistant-question="Expliquer le statut d’un dossier">${icon('file')}<span><strong>Comprendre un statut</strong><small>En validation, en cours, à compléter…</small></span>${icon('arrow')}</button><button data-assistant-question="Quelles sont les règles de classement ?">${icon('folder')}<span><strong>Règles de classement</strong><small>Arborescence et types de pièces</small></span>${icon('arrow')}</button></div></section><section class="assistant-context-card"><div class="assistant-context-card-head"><span class="section-index">DOSSIERS RÉCENTS</span><button class="text-arrow" id="assistant-show-launches">Tous les dossiers ${icon('arrow')}</button></div><div class="assistant-context-links">${recent.length?recent.map(l=>`<button data-assistant-launch="${e(l.id)}">${icon('folder')}<span><strong>${e(l.name)}</strong><small>${e(l.order_ref||'Lancement sans référence de commande')}</small></span>${icon('arrow')}</button>`).join(''):'<p class="assistant-context-empty">Aucun dossier accessible.</p>'}</div></section><section class="assistant-context-card assistant-context-help">${icon('info')}<div><span class="section-index">BESOIN D’AIDE ?</span><h3>Une autre question ?</h3><p>Je peux vous guider vers une fonction ou expliquer une procédure existante.</p></div></section></aside></div>`,'Framatex Assist');
+async function assistantPage(){return renderAssistantPage(false)}
+async function chatbotPage(){return renderAssistantPage(true)}
+async function renderAssistantPage(business){
+ const view=business?'chatbot':'assistant';
+ if(state.view==='detail'&&state.detail?.id){
+  if(business){assistantContextLaunch=state.detail.id;assistantConversation=null}
+  else guideContextLaunch=state.detail.id;
+ }
+ state.view=view;
+ if(business&&!state.launches?.length)try{state.launches=await api('/api/launches')}catch{state.launches=[]}
+ if(state.view!==view)return;
+ const recent=(state.launches||[]).slice(0,3);
+ const title=business?'Chatbot métier':'Assistant de prise en main';
+ const intro=business?'Interrogez les commandes, les documents et la mémoire métier.':'Retrouvez une rubrique et suivez les procédures de la plateforme.';
+ const details=business?`<div class="assistant-context-links">${recent.map(l=>`<button data-assistant-launch="${e(l.id)}">${icon('folder')}<span><strong>${e(l.order_ref||l.name)}</strong><small>${e(l.name)}</small></span>${icon('arrow')}</button>`).join('')}</div>
+   <p id="assistant-scope" role="status"></p>`:`<div class="assistant-context-links">
+   <button data-view="launches">${icon('folder')}<span><strong>Dossiers jaunes</strong></span>${icon('arrow')}</button>
+   <button data-view="actions">${icon('activity')}<span><strong>Mes actions</strong></span>${icon('arrow')}</button>
+   </div>`;
+ mount(`<div class="assistant-page"><div class="assistant-main"><div class="assistant-page-heading"><div><h1>${title}</h1><p>${intro}</p></div><button type="button" id="assistant-reset" class="secondary">${icon('plus')} Nouvelle conversation</button></div>
+ <div class="assistant-thread" id="assistant-thread" role="log" aria-live="polite" aria-label="Conversation"></div>
+ <div class="assistant-composer-sticky"><div class="assistant-quick">${assistantQuickButtons(business)}</div>
+ <form id="assistant-form" class="assistant-chat-form"><label for="assistant-question" class="sr-only">Votre question</label>${icon('file')}<textarea id="assistant-question" rows="2" autocomplete="off" maxlength="${business?1000:500}" minlength="2" required placeholder="Écrivez votre question…"></textarea><button type="submit" aria-label="Envoyer">${icon('arrow')}</button></form></div></div>
+ <aside class="assistant-context"><section class="assistant-context-card"><h3>${business?'Dossiers récents':'Accès rapides'}</h3>${details}</section>
+ <section class="assistant-context-card"><p>${business?'Vous cherchez comment utiliser une fonction ?':'Vous cherchez une réponse sur une commande ou un partenaire ?'}</p><button class="secondary" data-view="${business?'assistant':'chatbot'}">${business?'Assistant de prise en main':'Chatbot métier'}</button></section></aside></div>`,title);
  paintAssistantThread();
- app.querySelector('#assistant-question')?.addEventListener('keydown',event=>{
-  if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();event.target.form.requestSubmit()}
+ const form=app.querySelector('#assistant-form');
+ const input=app.querySelector('#assistant-question');
+ const updateScope=()=>{
+  const scope=app.querySelector('#assistant-scope');if(!scope)return;
+  const launch=recent.find(l=>l.id===assistantContextLaunch);
+  scope.textContent=assistantContextLaunch?`Dossier sélectionné : ${launch?.order_ref||launch?.name||'dossier ouvert'}`:'Vous pouvez préciser la référence d’un dossier dans votre question.';
+ };
+ updateScope();
+ input.addEventListener('keydown',event=>{
+  if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();form.requestSubmit()}
  });
- app.querySelector('#assistant-form')?.addEventListener('submit',ev=>{ev.preventDefault();askGuide(app.querySelector('#assistant-question')?.value)});
- app.querySelectorAll('[data-assistant-question]').forEach(b=>b.addEventListener('click',()=>askGuide(b.dataset.assistantQuestion)));
- app.querySelector('#assistant-reset')?.addEventListener('click',()=>{resetAssistant();paintAssistantThread();app.querySelector('#assistant-question')?.focus()});
- app.querySelector('#assistant-show-launches')?.addEventListener('click',()=>navigate('launches'));
- app.querySelectorAll('[data-assistant-launch]').forEach(b=>b.addEventListener('click',()=>openLaunch(b.dataset.assistantLaunch)));
+ form.addEventListener('submit',ev=>{ev.preventDefault();askGuide(input.value).then(updateScope)});
+ app.querySelectorAll('[data-assistant-question]').forEach(b=>b.addEventListener('click',()=>askGuide(b.dataset.assistantQuestion).then(updateScope)));
+ app.querySelector('#assistant-reset').addEventListener('click',()=>{
+  assistantThreads[view]=[];
+  if(business){assistantConversation=null;assistantContextLaunch=null}
+  else guideContextLaunch=null;
+  updateScope();paintAssistantThread();input.focus();
+ });
+ app.querySelectorAll('[data-assistant-launch]').forEach(b=>b.addEventListener('click',()=>{
+  if(form.dataset.busy==='1')return;
+  assistantContextLaunch=b.dataset.assistantLaunch;assistantConversation=null;updateScope();input.focus();
+ }));
 }

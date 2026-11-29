@@ -60,7 +60,7 @@ def allow_generation(user_id: str) -> bool:
 
 
 @router.post("/api/assistant/chat")
-def chat(payload: ChatRequest, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def chat(payload: ChatRequest, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db), business_only: bool = False):
     from .main import must
 
     must(user, "launch.read")
@@ -70,12 +70,16 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
     launch_id = payload.launch_id
     if not launch_id and len(context.launches) == 1:
         launch_id = context.launches[0]
-    result = retrieve(db, user, payload.question, payload.launch_id, context)
+    result = retrieve(db, user, payload.question, payload.launch_id, context, include_procedures=not business_only)
     token = write_context(result.context, user_id, session_id)
     if not result.sections:
         if result.clarification:
             return {"title": "Framatex Assist", "answer": result.clarification, "mode": "clarification",
                     "citations": [], "context_launch_id": None, "conversation": token}
+        if business_only:
+            return {"title": "Chatbot métier",
+                    "answer": "Posez une question sur une commande, ses documents ou la mémoire métier. Pour une procédure, ouvrez l’assistant de prise en main.",
+                    "mode": "business_help", "destination": "assistant", "citations": [], "conversation": token}
         return {**guide(GuideRequest(question=payload.question[:500], launch_id=launch_id), user, db),
                 "mode": "guide", "citations": [], "conversation": token}
     if len(result.sections) == 1 and result.sections[0].title == "Guide local":

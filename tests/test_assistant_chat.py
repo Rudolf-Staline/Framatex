@@ -291,3 +291,23 @@ def test_memory_answers_and_source_permissions(demo, monkeypatch):
         assert client.get(f"/api/workspace/business-memory/{note_id}").status_code == 200
         answer = ask(client, "Quelles recommandations appliquer avec ce fournisseur ?", demo["B"]).json()
         assert "Contrôler le lot reçu" in answer["answer"]
+
+
+def test_separate_guide_and_business_chat(demo, monkeypatch):
+    monkeypatch.setattr(assistant_gemini, "enabled", lambda: False)
+    with TestClient(app) as client:
+        login(client, "admin")
+        guide = client.post("/api/assistant/guide", headers=HEADERS,
+                            json={"question": "Comment consulter la mémoire métier ?"}).json()
+        assert guide["destination"] == "experience"
+        assert "sections" not in guide
+        chatbot = "/api/assistant/chat?business_only=true"
+        procedure = client.post(chatbot, headers=HEADERS,
+                                json={"question": "Où déposer une facture ?"}).json()
+        assert procedure["mode"] == "business_help" and procedure["destination"] == "assistant"
+        result = client.post(chatbot, headers=HEADERS, json={
+            "question": "Quelles pièces manquent et comment déposer une facture ?",
+            "launch_id": demo["B"],
+        }).json()
+        assert "Calcul du besoin" in result["answer"]
+        assert "Guide local" not in result["answer"]

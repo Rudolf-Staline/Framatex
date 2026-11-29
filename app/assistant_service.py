@@ -123,7 +123,7 @@ def is_procedure(question: str) -> bool:
     ))
 
 
-def retrieve(db, user, question: str, launch_id: str | None, context: Conversation) -> Retrieval:
+def retrieve(db, user, question: str, launch_id: str | None, context: Conversation, *, include_procedures: bool = True) -> Retrieval:
     phrase = fold(question).replace("’", "'")
     launches = visible_launches(db, user)
     allowed = {row.id: row for row in launches}
@@ -151,6 +151,8 @@ def retrieve(db, user, question: str, launch_id: str | None, context: Conversati
     clauses = [clause.strip() for clause in _CLAUSES.split(phrase) if clause.strip()]
     procedures = [clause for clause in clauses if is_procedure(clause)]
     business = [clause for clause in clauses if clause not in procedures]
+    if not include_procedures and procedures and not business:
+        return Retrieval([], context)
     topics = {topic for clause in business for topic in clause_topics(clause)}
     if topics == {"memory", "overview"} and not re.search(
         r"\b(statut|avancement|quantite|phase|date souhaitee)\b", phrase
@@ -220,7 +222,7 @@ def retrieve(db, user, question: str, launch_id: str | None, context: Conversati
     sections = assemble_sections(db, user, focus, scoped, readable, topics, terms, len(focus) > 1, history=history)
     if "memory" in topics:
         sections.append(memory_section(db, user, phrase, focus, restrict_to_launches=bool(named)))
-    if procedures:
+    if procedures and include_procedures:
         from .workspace_routes import GuideRequest, guide
         for clause in procedures[:3]:
             local = guide(GuideRequest(question=clause[:500], launch_id=selected[0] if len(selected) == 1 else None), user, db)

@@ -59,7 +59,7 @@ function fxShell() {
     : {home: 'Mon accueil', launches: 'Mes commandes', search: 'Recherche documentaire', experience: 'Mémoire métier', notifications: 'Mes notifications', actions: 'Mes actions', audit: 'Historique et audit'};
   const groups = [
     ['Travail quotidien', ['home', 'launches', 'myfolders', 'actions', 'notifications', 'search']],
-    ['Ressources', ['experience', 'assistant', 'pilot']],
+    ['Ressources', ['experience', 'chatbot', 'assistant', 'pilot']],
     [admin ? 'Administration' : 'Contrôle', ['access', 'clients', 'orli', 'admin', 'audit']],
   ];
   const account = buttons.get('account');
@@ -392,7 +392,7 @@ async function fxHome() {
       <div class="fx-home-grid"><div class="fx-home-col">
         <section class="fx-section acc-empty" aria-live="polite"><header><div><h2>Aucune commande ne vous est attribuée pour le moment</h2>
           <p>Le chef FRAMATEX choisit, commande par commande, les sous-dossiers sur lesquels vous travaillez et les actions autorisées.</p></div></header>
-          <div class="fx-section-body">${fxQuick([['account', 'users', 'Mon compte', 'Mot de passe et préférences de notification'], ['assistant', 'layers', 'Assistant FRAMATEX', 'Procédures et bons écrans']])}</div></section>
+          <div class="fx-section-body">${fxQuick([['account', 'users', 'Mon compte', 'Mot de passe et préférences de notification'], ['assistant', 'layers', 'Assistant de prise en main', 'Procédures et navigation']])}</div></section>
       </div><div class="fx-home-col fx-home-side">${fxSection('fx-notifications', 'Mes notifications', '', fxNotifications(notifications), fxLink('notifications', 'Toutes les notifications'))}</div></div></div>`, label);
   } else {
     // La mémoire métier applique ses propres droits (lecture du sous-dossier) : un refus masque la section.
@@ -401,7 +401,7 @@ async function fxHome() {
     const quick = [['myfolders', 'folder', 'Mes sous-dossiers', 'Commande par commande, avec vos actions autorisées'],
       ['search', 'search', 'Recherche documentaire', 'Uniquement dans vos sous-dossiers'],
       ...(memory ? [['experience', 'file', 'Mémoire métier', 'Retours sur vos sous-dossiers']] : []),
-      ['assistant', 'layers', 'Assistant', 'Procédures et bons écrans'], ['account', 'users', 'Mon compte', 'Mot de passe et préférences']];
+      ['assistant', 'info', 'Assistant de prise en main', 'Procédures et navigation'], ['account', 'users', 'Mon compte', 'Mot de passe et préférences']];
     state.dashState = 'missing'; state.dashFilter = 'all'; state.dashShowAll = false;
     mount(`<div class="fx-home dj-dash">
       ${fxWelcome(`Bonjour ${name}`, `${fxToday()}. Vos commandes attribuées et ce qui vous attend dans vos sous-dossiers.`,
