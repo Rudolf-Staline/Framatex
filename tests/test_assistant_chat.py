@@ -21,6 +21,17 @@ HEADERS = {"X-Framatex-Request": "1"}
 PASSWORD = token_urlsafe(24)
 
 
+@pytest.fixture(autouse=True)
+def isolate_generation_budget():
+    from app.assistant_routes import _limits, _lock
+
+    with _lock:
+        _limits.clear()
+    yield
+    with _lock:
+        _limits.clear()
+
+
 @pytest.fixture(scope="module")
 def demo():
     reset_database()
