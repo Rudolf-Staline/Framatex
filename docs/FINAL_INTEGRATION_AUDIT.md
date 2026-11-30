@@ -75,11 +75,11 @@ Rudolf force par défaut un nouveau schéma `framatex_bilal_v1` et un `NullPool`
 - La messagerie Bilal revalide auteurs, destinataires et pièces jointes dans le worker et ne journalise pas le secret SMTP.
 - L’interface de setup Rudolf est fermée par défaut ; elle devra rester inaccessible après création d’un administrateur.
 
-## Baselines historiques, non encore attribuées à la version fusionnée
+## Baselines historiques et validation de la version fusionnée
 
 - Bilal : 262 tests Python, recette globale 135/135, messagerie Chromium 11/11.
 - Rudolf ajoute 15 tests Python environ, les tests chatbot/Gemini simulé, index documentaire, citations, setup initial et classificateurs reproductibles.
 - V3 : excellente mesure interne mais 41/41 abstentions sur le panel externe documenté ; elle reste donc au laboratoire.
 - Aucun test réel Gemini ni SMTP n’est revendiqué sans secret autorisé dans l’environnement.
 
-Les résultats de la version fusionnée seront consignés séparément dans `FINAL_TEST_REPORT.md` et ne réutiliseront pas ces baselines comme preuves.
+Après fusion, ces références ont été remplacées par des mesures sur l’arbre unifié : 305 tests Python, 23 suites JavaScript, 139/139 contrôles globaux Chromium/API et les recettes spécialisées mémoire, email simulé, assistant, habilitations et 3D. Les trois origines de migration (neuve, Bilal 0023, Rudolf 0023) convergent vers 0024 en conservant la ligne sentinelle. Les résultats détaillés et leurs limites sont consignés dans `FINAL_TEST_REPORT.md` ; les anciennes baselines ne sont pas utilisées comme preuves.
