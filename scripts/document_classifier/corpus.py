@@ -20,6 +20,10 @@ COMPANY_TYPES = {
     "purchase_order": "Commande client",
     "goods_received_note": REVIEW,
 }
+PILOT_FILES = {
+    "invoice": "train-00007", "credit_note": "train-00007",
+    "purchase_order": "validation-00001", "goods_received_note": "validation-00000",
+}
 TRANSPORT = re.compile(r"^\s*(?:waybill|air waybill|bill of lading|lettre de voiture|connaissement)\s*$", re.I | re.M)
 FREIGHT_INVOICE = re.compile(r"^\s*(?:freight invoice|transport invoice|facture de transport|invoice|facture)\s*$", re.I | re.M)
 DELIVERY = re.compile(r"^\s*(?:delivery note|delivery docket|bon de livraison)\b", re.I | re.M)
@@ -51,10 +55,10 @@ def record(source, path, identifier, kind, label, language, issuer, template, te
                 format="native_text", synthetic=True, text=text)
 
 
-def company(kind, limit, shard_budget=0):
+def company(kind, limit, shard_budget=0, pilot=False):
     result = []
     columns = ["doc_id", "document_type", "locale", "company", "source", "variant", "layout", "file_content"]
-    paths = files(COMPANY, f"data/{kind}")
+    paths = ([f"data/{kind}/{PILOT_FILES[kind]}.parquet"] if pilot else files(COMPANY, f"data/{kind}"))
     if shard_budget:
         paths = [path for split in ("train", "validation", "test")
                  for path in [p for p in paths if f"/{split}-" in p][:shard_budget]]
@@ -67,7 +71,7 @@ def company(kind, limit, shard_budget=0):
                                  row["company"], "/".join(str(row[k]) for k in ("source", "variant", "layout")),
                                  row["file_content"]))
             selected += 1
-            if selected >= limit:
+            if limit and selected >= limit:
                 break
     return result
 
@@ -125,19 +129,23 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--company-per-shard", type=int, default=450)
     parser.add_argument("--company-shards", type=int, default=0, help="Limit shards per original split; zero means all.")
+    parser.add_argument("--pilot", action="store_true", help="Use the fixed small validation panel.")
     parser.add_argument("--limit", type=int, default=1600)
     args = parser.parse_args()
-    with ThreadPoolExecutor(max_workers=4) as executor:
-        company_tasks = executor.map(lambda kind: company(kind, args.company_per_shard, args.company_shards), COMPANY_TYPES)
-        logistics_tasks = executor.map(logistics, files(SINABIS, "data"))
+    with ThreadPoolExecutor(max_workers=6 if args.pilot else 4) as executor:
+        company_tasks = executor.map(lambda kind: company(kind, 0 if args.pilot else args.company_per_shard,
+                                                          args.company_shards, args.pilot), COMPANY_TYPES)
+        logistics_paths = ["data/train-00010-of-00011.parquet"] if args.pilot else files(SINABIS, "data")
+        logistics_tasks = executor.map(logistics, logistics_paths)
         candidates = [row for subset in company_tasks for row in subset]
         counts, freight = Counter(), Counter()
         for subset, inventory, audit in logistics_tasks:
             candidates.extend(subset)
             counts.update(inventory)
             freight.update(audit)
-    selected = write(args.output, candidates, args.limit)
+    selected = write(args.output, candidates, 400 if args.pilot else args.limit)
     audit = {
+        "pilot": args.pilot,
         "sinabis_inventory": [[*key, value] for key, value in sorted(counts.items())],
         "freight_filter": dict(freight),
         "selected": [[*key, value] for key, value in sorted(selected.items())],
