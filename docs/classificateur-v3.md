@@ -21,3 +21,15 @@ PYTHONPATH=. python scripts/document_classifier/diagnose_v2.py \
 ```
 
 Le diagnostic conserve localement les scores et motifs par pièce. Le [résumé figé](classificateur-v3/diagnostic-v2.json) contient l’empreinte du modèle et les mesures avant et après seuil. Ces panels historiques servent au diagnostic.
+
+## Corpus élargi
+
+23 fichiers Parquet ont été validés et lus, dont les 11 fichiers Sinabis. 27 autres fichiers Company sont hors du budget choisi, donc le corpus est partiel. Le cache vérifie la taille, l’empreinte LFS lorsqu’elle est publiée et l’ouverture Parquet. Il conserve les fichiers validés et reprend les fichiers partiels. L’[audit détaillé](classificateur-v3/audit-corpus.json) distingue fichiers lus, omis, manquants et rejetés.
+
+Le corpus contient 15 016 textes distincts après filtrage et plafonnement par émetteur. Les catégories logistiques positives sont retenues par en-tête. Les rapprochements incertains sont exclus. Pour Company, les familles de mise en page `classic` et `modern` restent à l’entraînement, `letterhead` à la calibration et `sidebar` au test. Un émetteur n’apparaît que dans un lot. Sinabis ne fournit pas d’identifiant de gabarit et son découpage interne est par émetteur. Aucun groupe ni texte normalisé ne traverse les lots. Les couples type–langue gardent des effectifs très inégaux. En particulier, les six bons de livraison français retenus sont au test. L’augmentation française est évaluée séparément.
+
+```sh
+v3="$HOME/.local/share/framatex-classifier-v3"
+python scripts/document_classifier/cache_v3.py "$v3/cache" --company-shards 1
+python scripts/document_classifier/corpus_v3.py "$v3/cache" "$v3/corpus"
+```
