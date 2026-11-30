@@ -29,10 +29,10 @@ from .models import Document, DocumentVersion
 LOG = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
 RETRYABLE_ANALYSIS = {
-    "busy", "analysis_failed", "analysis_timeout", "document_timeout", "ocr_timeout", "paddle_unavailable",
+    "busy", "analysis_failed", "analysis_timeout", "document_timeout", "ocr_timeout", "paddle_unavailable", "paddle_failed",
     "tesseract_missing", "tesseract_misconfigured", "ocr_language_missing", "unreadable",
 }
-PADDLE_FAILURES = {"paddle_unavailable", "analysis_failed", "analysis_timeout"}
+PADDLE_FAILURES = {"paddle_unavailable", "paddle_failed", "analysis_failed", "analysis_timeout"}
 NEEDS_READING = RETRYABLE_ANALYSIS | {"ocr_required", "page_unreadable"}
 
 
@@ -83,7 +83,8 @@ def _extract(row, ocr_backend):
         issues = {item["code"] for item in fresh.get("limitations", [])}
         if ocr_backend == "paddle" and issues & PADDLE_FAILURES:
             fallback = read_safely(path, row.original_name, ocr_backend="tesseract")
-            if any(source["method"].endswith("_ocr") for source in fallback.get("sources", [])):
+            if any(source["method"].endswith("_ocr") and source["text"].strip()
+                   for source in fallback.get("sources", [])):
                 fresh = fallback
                 fresh["warnings"].append("PaddleOCR indisponible. Le scan a été lu avec Tesseract.")
                 issues = {item["code"] for item in fresh.get("limitations", [])}

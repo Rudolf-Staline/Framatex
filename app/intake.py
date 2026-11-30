@@ -138,8 +138,12 @@ def tesseract_diagnostics() -> dict:
                         if missing else "Tesseract prêt.")}
 
 
+def _ocr_engine_name():
+    return "paddle" if os.getenv("FRAMATEX_OCR_BACKEND") == "paddle" else "tesseract"
+
+
 def _ocr_engine():
-    if os.getenv("FRAMATEX_OCR_BACKEND") == "paddle":
+    if _ocr_engine_name() == "paddle":
         from .paddle_ocr import PaddleReader
         try:
             return PaddleReader()
@@ -156,8 +160,12 @@ def _ocr_engine():
 
 
 def _ocr_image(image, pytesseract):
-    if os.getenv("FRAMATEX_OCR_BACKEND") == "paddle":
-        return pytesseract.read(image)
+    if _ocr_engine_name() == "paddle":
+        try:
+            return pytesseract.read(image)
+        except Exception as exc:
+            LOG.warning("PaddleOCR inference failed (%s)", type(exc).__name__)
+            raise OCRProblem("paddle_failed", "Échec de lecture avec PaddleOCR.") from exc
     from PIL import ImageEnhance, ImageFilter, ImageOps
     image = ImageOps.exif_transpose(image); image = ImageOps.grayscale(image); image = ImageOps.autocontrast(image, cutoff=1)
     image = ImageEnhance.Contrast(image).enhance(1.35).filter(ImageFilter.MedianFilter(size=3))
@@ -221,7 +229,7 @@ def _read_pdf(path: Path, allow_ocr: bool):
                     from PIL import Image
                     value = _ocr_image(Image.frombytes("RGB", [pix.width, pix.height], pix.samples), engine).strip()[:remaining]; methods.add("pdf_ocr")
                     if value:
-                        chunks.append(value); sources.append({"page": number, "method": "pdf_ocr", "text": value})
+                        chunks.append(value); sources.append({"page": number, "method": "pdf_ocr", "ocr_engine": _ocr_engine_name(), "text": value})
                         remaining -= len(value) + 1
                         if remaining <= 0:
                             limitations.append(_limit("text_limit", "Limite de texte atteinte"))
@@ -267,7 +275,7 @@ def read_document(path: Path, filename: str, allow_ocr=True) -> dict:
                         warnings.append(diagnostic["message"])
                         limitations.append(_limit("ocr_language_missing", diagnostic["message"], missing_languages=diagnostic["missing_languages"]))
                     text = _ocr_image(image.convert("RGB"), engine).strip()[:LIMITS.max_text]
-                method = "image_ocr"; sources = [{"page":1, "method":method, "text":text}]
+                method = "image_ocr"; sources = [{"page":1, "method":method, "ocr_engine": _ocr_engine_name(), "text":text}]
                 if not text: warnings.append("Image illisible par OCR."); limitations.append(_limit("page_unreadable", "Image illisible par OCR", page=1))
             except OCRProblem as exc: method = exc.code; warnings.append(exc.message); limitations.append(_limit(exc.code, exc.message))
             except Exception as exc:
