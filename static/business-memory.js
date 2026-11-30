@@ -2,6 +2,8 @@
 // Navigation de la mémoire interne : toutes les données viennent des routes /api/workspace.
 const BM_CATEGORY={incident:'Incident',retard:'Retard de livraison',qualite:'Non-conformité qualité',documentaire:'Problème documentaire',modification:'Modification de commande',communication:'Problème de communication',retour:'Retour positif',recommandation:'Recommandation',autre:'Autre'};
 const BM_IMPORTANCE={information:'Information',surveiller:'À surveiller',important:'Important',critique:'Critique'};
+const BM_CRITICALITY={faible:'Faible',moyen:'Moyen',eleve:'Élevé'};
+const BM_VALIDATION={pending:'À valider',validated:'Validé',rejected:'Rejeté'};
 const BM_STATUS={open:'Ouvert',resolved:'Résolu'};
 const BM_TYPE={client:'Client',fournisseur:'Fournisseur',atelier:'Atelier'};
 const BM_FOLDER={jaune:'Sous-dossier jaune',rose:'Sous-dossier rose',bleu:'Sous-dossier bleu',vert:'Sous-dossier vert'};
@@ -13,7 +15,6 @@ function bmBindSearch(root,{type,selection,showCreate=true,scope=()=>({})}){
  let timer=0,token=0;
  const lookup=async()=>{
   const t=++token,query=input.value.trim();
-  selection(null);
   if(query.length<2){results.innerHTML='';return}
   const rows=await api('/api/workspace/partners?'+new URLSearchParams({q:query,party_type:type(),...scope()}));
   if(t!==token||!results.isConnected)return;
@@ -26,34 +27,54 @@ function bmBindSearch(root,{type,selection,showCreate=true,scope=()=>({})}){
    try{const row=await api('/api/workspace/partners',{method:'POST',body:JSON.stringify({name:query,party_type:type()})});input.value=row.name;results.innerHTML='';selection(row);toast('Partenaire référencé')}catch(error){showErr(error)}
   });
  };
- input.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>lookup().catch(showErr),250)});
+ input.addEventListener('input',()=>{selection(null);token++;results.innerHTML='';clearTimeout(timer);timer=setTimeout(()=>lookup().catch(showErr),250)});
+ return ()=>{token++;clearTimeout(timer);results.innerHTML=''};
 }
 
 function bmNoteCard(row,actions=false){
- return `<article class="bm-note"><div class="bm-note-head"><strong>${e(BM_CATEGORY[row.category]||row.category)}</strong><span class="ops-pill ${row.status==='resolved'?'ok':'warn'}">${e(BM_STATUS[row.status]||row.status)}</span><span class="ops-pill">${e(BM_IMPORTANCE[row.importance]||row.importance)}</span></div>
+ return `<article class="bm-note"><div class="bm-note-head"><strong>${e(BM_CATEGORY[row.category]||row.category)}</strong><span class="ops-pill ${row.status==='resolved'?'ok':'warn'}">${e(BM_STATUS[row.status]||row.status)}</span><span class="ops-pill">${e(BM_IMPORTANCE[row.importance]||row.importance)}</span><span class="ops-pill">${e(BM_VALIDATION[row.validation_status])}</span>${row.preventive_alert_enabled?'<span class="ops-pill ok">Alerte préventive activée</span>':''}</div>
  <p>${e(row.body)}</p>${row.recommendation?`<p class="bm-recommend"><strong>Action recommandée :</strong> ${e(row.recommendation)}</p>`:''}
  <small>${bmDay(row.event_date||row.created_at)} · ${e(row.author)}${row.launch_id?` · ${e(row.order_ref||'Commande associée')}${row.folder_slug?` · ${e(BM_FOLDER[row.folder_slug]||row.folder_slug)}`:''}`:' · Note générale'}</small>
  <div class="bm-links">${row.launch_id?`<button class="link" data-bm-order="${e(row.launch_id)}">Ouvrir la commande</button>`:''}
  ${row.evidence_version_id?`<button class="link" data-bm-proof="${e(row.evidence_version_id)}">Voir le justificatif</button>`:''}
- ${actions?`<button class="link" data-bm-edit="${e(row.id)}">Corriger / clôturer</button>`:''}</div></article>`;
+ ${actions?`<button class="link" data-bm-edit="${e(row.id)}">Corriger / clôturer</button>`:''}
+ ${actions&&state.me.admin?`<button class="link" data-bm-validate="${e(row.id)}">Statuer sur la validation</button>`:''}</div></article>`;
 }
 function bmBindNotes(root,refresh){
  root.querySelectorAll('[data-bm-order]').forEach(b=>b.onclick=()=>{closeModal();openLaunch(b.dataset.bmOrder).catch(showErr)});
  root.querySelectorAll('[data-bm-proof]').forEach(b=>b.onclick=()=>paperPassport(b.dataset.bmProof));
  root.querySelectorAll('[data-bm-edit]').forEach(b=>b.onclick=()=>bmEditNote(b.dataset.bmEdit,refresh).catch(showErr));
+ root.querySelectorAll('[data-bm-validate]').forEach(b=>b.onclick=()=>bmValidateNote(b.dataset.bmValidate,refresh).catch(showErr));
+}
+async function bmValidateNote(id,refresh){
+ const note=await api(`/api/workspace/business-memory/${encodeURIComponent(id)}`);
+ modal('Valider un retour métier',`<form id="bm-validation">
+ <p class="modal-desc">${e(note.party_name)} · ${e(note.order_ref||'Note générale')}</p>
+ <div class="field"><label for="bm-validation-status">Décision</label><select id="bm-validation-status">${Object.entries(BM_VALIDATION).map(([k,v])=>`<option value="${k}" ${k===note.validation_status?'selected':''}>${v}</option>`).join('')}</select></div>
+ <label><input id="bm-alert" type="checkbox" ${note.preventive_alert_enabled?'checked':''}> Activer l’alerte préventive pour ce retour</label>
+ <p class="ops-muted">Un retour validé, une fiche partenaire et une action préventive sont requis. L’alerte apparaît lors de la sélection de ce partenaire dans une nouvelle commande.</p>
+ <div class="field"><label for="bm-validation-reason">Motif de la décision</label><textarea id="bm-validation-reason" minlength="12" maxlength="1000" required></textarea></div>
+ <button class="primary" type="submit">Enregistrer la décision</button></form>`);
+ const status=overlay.querySelector('#bm-validation-status'),alert=overlay.querySelector('#bm-alert');
+ const toggle=()=>{alert.disabled=status.value!=='validated'||!note.recommendation||!note.partner_id;if(alert.disabled)alert.checked=false};
+ status.onchange=toggle;toggle();
+ overlay.querySelector('#bm-validation').onsubmit=async event=>{event.preventDefault();try{
+  await api(`/api/workspace/business-memory/${encodeURIComponent(id)}/validation`,{method:'POST',body:JSON.stringify({validation_status:status.value,preventive_alert_enabled:alert.checked,reason:val('bm-validation-reason')})});
+  closeModal();await refresh();
+ }catch(error){showErr(error)}};
 }
 async function bmEditNote(id,refresh){
  const note=await api(`/api/workspace/business-memory/${id}`);
  modal('Corriger ou clôturer un retour',`<form id="bm-edit">
- ${state.me.admin&&note.launch_id?`<div class="field"><label for="bm-edit-folder">Sous-dossier concerné</label><select id="bm-edit-folder">${Object.entries(BM_FOLDER).map(([k,v])=>`<option value="${k}" ${k===note.folder_slug?'selected':''}>${v}</option>`).join('')}</select><small>Le reclassement est réservé au chef et conservé dans l’historique.</small></div>`:''}
+ ${state.me.admin&&note.launch_id?`<div class="field"><label for="bm-edit-folder">Sous-dossier concerné</label><select id="bm-edit-folder">${note.folder_slug?'':'<option value="">Non classé</option>'}${Object.entries(BM_FOLDER).map(([k,v])=>`<option value="${k}" ${k===note.folder_slug?'selected':''}>${v}</option>`).join('')}</select><small>Le reclassement est réservé au chef et conservé dans l’historique.</small></div>`:''}
  <div class="field"><label for="bm-edit-category">Catégorie</label><select id="bm-edit-category">${Object.entries(BM_CATEGORY).map(([k,v])=>`<option value="${k}" ${k===note.category?'selected':''}>${v}</option>`).join('')}</select></div>
- <div class="field"><label for="bm-edit-date">Date de l’événement</label><input type="date" id="bm-edit-date" value="${e(note.event_date||note.created_at.slice(0,10))}"></div>
+ <div class="field"><label for="bm-edit-date">Date de l’événement</label><input type="date" id="bm-edit-date" value="${e(note.event_date||'')}"></div>
  <div class="field"><label for="bm-edit-body">Description factuelle</label><textarea id="bm-edit-body" minlength="12" maxlength="2000" required>${e(note.body)}</textarea></div>
  <div class="field"><label for="bm-edit-recommendation">Action recommandée</label><textarea id="bm-edit-recommendation" maxlength="2000">${e(note.recommendation||'')}</textarea></div>
  <div class="field"><label for="bm-edit-importance">Importance</label><select id="bm-edit-importance">${Object.entries(BM_IMPORTANCE).map(([k,v])=>`<option value="${k}" ${k===note.importance?'selected':''}>${v}</option>`).join('')}</select></div>
  <div class="field"><label for="bm-edit-status">Statut</label><select id="bm-edit-status">${Object.entries(BM_STATUS).map(([k,v])=>`<option value="${k}" ${k===note.status?'selected':''}>${v}</option>`).join('')}</select></div>
  <div class="field"><label for="bm-edit-reason">Justification de la modification</label><textarea id="bm-edit-reason" minlength="12" maxlength="1000" required></textarea></div><button class="primary" type="submit">Enregistrer la décision</button></form>`,true);
- overlay.querySelector('#bm-edit').onsubmit=async event=>{event.preventDefault();try{await api(`/api/workspace/business-memory/${id}`,{method:'PATCH',body:JSON.stringify({category:val('bm-edit-category'),event_date:val('bm-edit-date'),body:val('bm-edit-body'),recommendation:val('bm-edit-recommendation')||null,importance:val('bm-edit-importance'),status:val('bm-edit-status'),folder_slug:overlay.querySelector('#bm-edit-folder')?.value,reason:val('bm-edit-reason')})});closeModal();await refresh()}catch(error){showErr(error)}};
+ overlay.querySelector('#bm-edit').onsubmit=async event=>{event.preventDefault();try{await api(`/api/workspace/business-memory/${id}`,{method:'PATCH',body:JSON.stringify({category:val('bm-edit-category'),event_date:val('bm-edit-date')||null,body:val('bm-edit-body'),recommendation:val('bm-edit-recommendation')||null,importance:val('bm-edit-importance'),status:val('bm-edit-status'),folder_slug:overlay.querySelector('#bm-edit-folder')?.value||undefined,reason:val('bm-edit-reason')})});closeModal();await refresh()}catch(error){showErr(error)}};
 }
 async function bmPartnerSheet(id){
  const row=await api(`/api/workspace/partners/${encodeURIComponent(id)}`);
@@ -170,18 +191,54 @@ const bmOriginalNewLaunch=openNewLaunch;
 openNewLaunch=function(){
  bmOriginalNewLaunch();
  const form=overlay.querySelector('#new-launch-form');if(!form)return;
- form.querySelector('.modal-actions').insertAdjacentHTML('beforebegin',`<div class="field"><label for="bm-launch-supplier">Fournisseur ou atelier associé · facultatif</label><select id="bm-launch-kind"><option value="fournisseur">Fournisseur</option><option value="atelier">Atelier</option></select><input id="bm-launch-supplier" data-bm-search autocomplete="off" placeholder="Rechercher un partenaire existant"><div class="bm-suggestions" data-bm-results></div></div><p class="ops-muted">Sélectionnez une fiche pour voir immédiatement ses expériences sur la nouvelle commande.</p>`);
- let selected=null;bmBindSearch(form,{type:()=>form.querySelector('#bm-launch-kind').value,selection:p=>selected=p,showCreate:false});
- const original=form.onsubmit;
- form.onsubmit=async event=>{
-  if(!selected){return original(event)}
-  event.preventDefault();try{
-   // Fiche commande complète lorsqu'elle est disponible (order-sheet.js), sinon création historique.
-   const created=typeof sheetCreateValues==='function'?await api('/api/order-sheets',{method:'POST',body:JSON.stringify(sheetCreateValues()),headers:{'Idempotency-Key':overlay.querySelector('#new-launch-form')?.dataset.idempotencyKey||''}}):await api('/api/launches',{method:'POST',body:JSON.stringify({name:val('l-name'),client_name:val('l-client')||null,order_ref:val('l-order')||null,orli_ref:val('l-orli')||null})});
-   await api(`/api/launches/${created.id}/partners`,{method:'POST',body:JSON.stringify({partner_id:selected.id})});closeModal();toast('Dossier créé et partenaire associé');await openLaunch(created.id,'jaune');
-  }catch(error){showErr(error)}
+ form.querySelector('.modal-actions').insertAdjacentHTML('beforebegin',`<fieldset class="sheet-group bm-risk-partners"><legend>Partenaires et risques historiques</legend>
+ <div class="field" data-risk-client><label for="bm-launch-client">Fiche client · facultatif</label><input id="bm-launch-client" data-bm-search autocomplete="off" placeholder="Rechercher une fiche client"><div class="bm-suggestions" data-bm-results></div><input type="hidden" name="partner_id"><div class="bm-risk-results" aria-live="polite"></div></div>
+ <div class="field" data-risk-production><label for="bm-launch-kind">Type de partenaire de production</label><select id="bm-launch-kind"><option value="fournisseur">Fournisseur</option><option value="atelier">Atelier</option></select>
+ <label for="bm-launch-supplier">Fiche fournisseur ou atelier · facultatif</label><input id="bm-launch-supplier" data-bm-search autocomplete="off" placeholder="Rechercher une fiche partenaire"><div class="bm-suggestions" data-bm-results></div><input type="hidden" name="partner_id"><div class="bm-risk-results" aria-live="polite"></div></div></fieldset>`);
+ const client=form.querySelector('[data-risk-client]'), production=form.querySelector('[data-risk-production]');
+ const kind=production.querySelector('#bm-launch-kind');
+ const showClient=bmRiskLookup(client), showProduction=bmRiskLookup(production);
+ const selectPartner=(root,show,row)=>{
+  root.querySelector('input[type=hidden]').value=row?.id||'';
+  show(row?{partner_id:row.id}:null);
  };
+ const cancelClient=bmBindSearch(client,{type:()=> 'client',showCreate:false,selection:row=>{
+  const account=form.querySelector('select#sheet-client_account_id');
+  if(!row&&account?.value)return;
+  if(row&&account)account.value='';
+  selectPartner(client,showClient,row);
+ }});
+ const cancelProduction=bmBindSearch(production,{type:()=>kind.value,showCreate:false,selection:row=>selectPartner(production,showProduction,row)});
+ kind.addEventListener('change',()=>{
+  cancelProduction();production.querySelector('[data-bm-search]').value='';selectPartner(production,showProduction,null);
+ });
+ form.addEventListener('change',event=>{
+  if(event.target.id!=='sheet-client_account_id')return;
+  cancelClient();client.querySelector('[data-bm-search]').value='';client.querySelector('input[type=hidden]').value='';
+  showClient(event.target.value?{client_account_id:event.target.value}:null);
+ });
 };
+
+function bmRiskLookup(root){
+ const target=root.querySelector('.bm-risk-results');
+ let request=0;
+ return async selection=>{
+  const current=++request;
+  target.textContent=selection?'Recherche des incidents historiques…':'';
+  if(!selection)return;
+  try{
+   const {partner,count,items}=await api('/api/workspace/risk-alerts?'+new URLSearchParams(selection));
+   if(current!==request||!target.isConnected)return;
+   if(!count){target.textContent=partner?'Aucun incident historique avec alerte active dans votre périmètre.':'Aucune fiche de Mémoire métier rattachée à ce compte client.';return}
+   target.innerHTML=`<section class="bm-risk-alert"><h3>Alerte préventive · ${e(partner.name)}</h3>
+   <p>${count} incident(s) historique(s) avec alerte active${count>items.length?` · ${items.length} affichés`:''}.</p>
+   ${items.map(item=>`<article class="bm-note" data-criticality="${e(item.criticality)}"><div class="bm-note-head"><strong>${e(BM_CATEGORY[item.category]||item.category)}</strong><span class="bm-criticality">Criticité : ${e(BM_CRITICALITY[item.criticality])}</span><span class="ops-pill">${e(BM_STATUS[item.status]||item.status)}</span></div>
+   <p>${e(item.body)}</p><p><strong>Action préventive</strong> · ${e(item.recommendation)}</p><small>${e(bmDay(item.event_date))}${item.order_ref?` · Commande ${e(item.order_ref)}`:''}</small></article>`).join('')}</section>`;
+  }catch(error){
+   if(current===request&&target.isConnected)target.textContent='Vérification des incidents indisponible. Vous pouvez poursuivre la saisie.';
+  }
+ };
+}
 const bmOriginalEditLaunch=openEditLaunch;
 openEditLaunch=function(){bmOriginalEditLaunch();const form=overlay.querySelector('#edit-launch-form');if(!form)return;
  form.querySelector('.modal-actions').insertAdjacentHTML('beforebegin',`<p class="ops-muted">Les partenaires associés et leurs vigilances sont visibles dans l’en-tête de cette commande.</p><button type="button" class="secondary tiny" id="bm-associate-from-edit">Associer un partenaire</button>`);
