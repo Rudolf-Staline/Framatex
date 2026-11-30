@@ -37,10 +37,12 @@ def cloud(root, limit):
     with gzip.open(root / "manifest/pages.csv.gz", "rt", encoding="utf-8") as manifest:
         for row in csv.DictReader(manifest):
             kind = row["doctype"]
-            if (row["shard"] == archive.name and row["split"] == "test" and row["lang"] == "fr"
+            if (row["shard"] == archive.name and row["split"] == "val" and row["lang"] == "fr"
                     and kind in CLOUD_TYPES and counts[kind] < limit):
                 selected[row["path"] + ".webp"] = row
                 counts[kind] += 1
+    if not selected:
+        raise ValueError("No French logistics pages matched the CloudRaker validation manifest")
     with tarfile.open(archive) as tar:
         for member in tar:
             if row := selected.pop(member.name, None):

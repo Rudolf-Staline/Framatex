@@ -163,12 +163,58 @@ def fit(args):
     (args.output / "summary.json").write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n")
 
 
+def evaluate_external(args):
+    if not args.external:
+        raise ValueError("--evaluate-external requires --external")
+    panel = [r for path in args.external for r in load(path)]
+    train_sources = {r["source"] for r in load(args.corpus / "manifest.jsonl")}
+    if train_sources.intersection(r["source"] for r in panel):
+        raise ValueError("External sources overlap with the experiment corpus")
+    historical = {(r["source"], r["doc_id"]) for path in args.v2.glob("frama-*.jsonl") for r in load(path)}
+    if any((r["source"], r["doc_id"]) in historical for r in panel):
+        raise ValueError("External panel overlaps with V2 diagnostic documents")
+    texts = [r["text"] for r in panel]
+    trained, threshold = joblib.load(args.output / "balanced.joblib")
+    v2, old_threshold = joblib.load(args.v2 / "pilot/tfidf-train400.joblib")
+    models = {"rules": [rule(body) for body in texts],
+              "v2": classify(v2, texts, old_threshold),
+              "v3": classify(trained, texts, threshold)}
+    metrics = {"threshold": float(threshold), "readings": len(panel),
+               "independent_pieces": len({(r["source"], r["doc_id"]) for r in panel}), "panels": {}}
+    groups = {"all": list(range(len(panel)))}
+    for index, row in enumerate(panel):
+        groups.setdefault(f"{row['source']}/{row['language']}/{row['format']}", []).append(index)
+    for key, indexes in groups.items():
+        metrics["panels"][key] = {
+            name: report([panel[i] for i in indexes], [preds[i] for i in indexes])
+            for name, preds in models.items()
+        }
+    records = []
+    for i, row in enumerate(panel):
+        actual = FOLDERS.get(row["label"])
+        predictions_by_model = {}
+        for name, preds in models.items():
+            predicted = str(preds[i])
+            folder = FOLDERS.get(predicted)
+            predictions_by_model[name] = {
+                "type": predicted, "folder": folder, "exact": predicted == row["label"],
+                "correct_folder": actual is not None and actual == folder,
+                "abstention": predicted == REVIEW,
+            }
+        records.append({k: row[k] for k in ("source", "doc_id", "label", "format", "language", "text_sha256")}
+                       | {"decisions": predictions_by_model})
+    (args.output / "external-decisions.jsonl").write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in records))
+    (args.output / "external-summary.json").write_text(json.dumps(metrics, ensure_ascii=False, indent=2) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("corpus", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--v2", type=Path, default=Path.home() / ".local/share/framatex-classifier-v2")
     parser.add_argument("--external", type=Path, nargs="+")
+    parser.add_argument("--evaluate-external", action="store_true")
     parser.add_argument("--eval-cap", type=int, default=100)
     parser.add_argument("--predict", type=Path)
     parser.add_argument("--model", choices=["expanded", "balanced", "augmented"], default="balanced")
@@ -178,6 +224,8 @@ def main():
         text = preview(args.predict, args.predict.name)["extracted_text"]
         prediction = classify(model, [text], threshold)[0] if text.strip() else REVIEW
         print(json.dumps({"type": prediction, "folder": FOLDERS.get(prediction)}, ensure_ascii=False))
+    elif args.evaluate_external:
+        evaluate_external(args)
     else:
         fit(args)
 
