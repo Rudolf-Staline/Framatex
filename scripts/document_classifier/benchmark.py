@@ -124,7 +124,8 @@ def train(args):
     counts = Counter()
     for row in rows:
         key = (row["lot"], row["label"], row["language"])
-        if counts[key] < args.limit:
+        limit = (args.train_limit or args.limit) if row["lot"] == "train" else args.limit
+        if counts[key] < limit:
             selected.append(row)
             counts[key] += 1
     if args.augment:
@@ -135,6 +136,8 @@ def train(args):
             for row in generated
         ) + "\n")
     artifact = args.method + ("-augmented" if args.augment else "")
+    if args.train_limit:
+        artifact += f"-train{args.train_limit}"
     indexes = {lot: [i for i, row in enumerate(selected) if row["lot"] == lot]
                for lot in ("train", "calibration", "test")}
     cal, test = ([selected[i] for i in indexes[lot]] for lot in ("calibration", "test"))
@@ -196,12 +199,15 @@ def main():
     parser.add_argument("--method", choices=["tfidf", "e5"], default="tfidf")
     parser.add_argument("--model-path", default=E5)
     parser.add_argument("--limit", type=int, default=500)
+    parser.add_argument("--train-limit", type=int, help="Change only the training cap, keeping calibration and test fixed")
     parser.add_argument("--predict", type=Path)
     parser.add_argument("--external", type=Path)
     parser.add_argument("--augment", type=int, default=0, help="French training examples per authored template")
     args = parser.parse_args()
     if args.predict:
         artifact = args.method + ("-augmented" if args.augment else "")
+        if args.train_limit:
+            artifact += f"-train{args.train_limit}"
         model, threshold = joblib.load(args.directory / f"{artifact}.joblib")
         text = preview(args.predict, args.predict.name)["extracted_text"]
         pred = REVIEW
