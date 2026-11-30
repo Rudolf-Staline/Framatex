@@ -10,7 +10,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .active_documents import active_versions, current_version
 from .core import get_current_user, get_db
-from .document_intake import ALIASES, identification_status, normalized, read_safely
+from .document_intake import ALIASES, deferred_ocr, identification_status, normalized, read_safely
 from .document_intake_models import DocumentIdentification, PendingDocumentUpload
 from .document_intelligence_models import DocumentRelationshipDecision
 from .document_relationships import propose_relationships
@@ -82,7 +82,9 @@ async def stage_document(launch_id: str, folder: str = Form(...), file: UploadFi
     db.commit()
     original, disk_name, size, sha, mime = await store_upload(file)
     try:
-        analysis = await run_in_threadpool(read_safely, STORAGE / disk_name, original)
+        analysis = await run_in_threadpool(read_safely, STORAGE / disk_name, original, allow_ocr=not deferred_ocr())
+        if deferred_ocr() and any(item['code'] == 'ocr_required' for item in analysis['limitations']):
+            analysis['warnings'].append("Le texte des scans sera indexé après publication par le service documentaire.")
         launch = get_launch(db, launch_id)
         analysis['relationships'] = propose_relationships(db, user, launch, sha, analysis)
         staged = PendingDocumentUpload(launch_id=launch_id, user_id=user.id, folder=folder,

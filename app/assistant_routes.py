@@ -1,6 +1,7 @@
 """Authenticated, source-backed Framatex Assist conversation endpoint."""
 from __future__ import annotations
 
+import os
 import re
 
 from collections import OrderedDict
@@ -14,8 +15,11 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from . import assistant_gemini
-from .assistant_service import Conversation, _COLLECTIVE_PROBLEMS, fold, partner_directory, retrieve
+from . import assistant_gemini, document_embeddings
+from .business_chat_queries import execute_order_query
+from .assistant_service import (
+    Conversation, Retrieval, _ALL, _COLLECTIVE_PROBLEMS, _COMPARE, document_terms, fold, partner_directory, retrieve,
+)
 from .core import COOKIE, SECRET_KEY, get_current_user, get_db
 from .models import User
 from .workspace_routes import GuideRequest, guide
@@ -23,6 +27,7 @@ from .workspace_routes import GuideRequest, guide
 router = APIRouter()
 _limits = OrderedDict()
 _lock = Lock()
+_ORDER_COUNT = re.compile(r"\b(?:combien\s+(?:de|d')|nombre\s+(?:de|d')|compte[rz]?\s+(?:les|mes|nos))\s*(?:commandes|lancements)\b")
 _context_key = digest(SECRET_KEY.encode(), b"framatex-assistant-context", "sha256")
 
 
@@ -89,13 +94,30 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
     directory = re.search(r"\b(?:list\w*|affich\w*|montr\w*)\b\s*(?:[- ]?moi\s+)?(?:(?:les|des|nos|mes)\s+)?\b(partenaires?|fournisseurs?|ateliers?|clients?)\b",
                           fold(question)) if business_only else None
     collective_history = _COLLECTIVE_PROBLEMS.search(fold(question))
-    if not collective_history and (directory or (intent and intent.action == "partner_list")):
+    order_plan = intent.order_query if intent and intent.action == "order_query" else None
+    if business_only and _ORDER_COUNT.search(fold(question)) and (
+        not order_plan or order_plan.operation != "count" or collective_history
+    ):
+        result = Retrieval([], context, "Je n’ai pas pu valider le périmètre du comptage. "
+                           "Précisez les commandes à compter et les critères à appliquer.")
+    elif order_plan and not collective_history:
+        result = execute_order_query(db, user, order_plan, payload.launch_id, context)
+    elif not collective_history and (directory or (intent and intent.action == "partner_list")):
         party = directory[1].rstrip("s") if directory else (intent.party_type or "")
         result = partner_directory(db, user, "" if party == "partenaire" else party, context)
     else:
         if not collective_history and intent and intent.action == "business_question" and intent.question and len(intent.question.strip()) >= 2:
             question = intent.question.strip()
-        result = retrieve(db, user, question, payload.launch_id, context, include_procedures=not business_only)
+        semantic = None
+        service = document_embeddings.configured() if business_only else None
+        if service and (terms := document_terms([fold(question)], set())):
+            db.commit()
+            try:
+                semantic = (service.model, service.embed([" ".join(terms)])[0])
+            except document_embeddings.EmbeddingUnavailable:
+                pass
+        result = retrieve(db, user, question, payload.launch_id, context, include_procedures=not business_only,
+                          semantic=semantic)
         if question != payload.question and (not result.sections or result.clarification):
             result = retrieve(db, user, payload.question, payload.launch_id, context,
                               include_procedures=not business_only)
@@ -103,7 +125,8 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
     if not result.sections:
         if result.clarification:
             return {"title": "Framatex Assist", "answer": result.clarification, "mode": "clarification",
-                    "citations": [], "context_launch_id": None, "conversation": token}
+                    "citations": [], "context_launch_id": None, "conversation": token,
+                    "interpretation": "gemini" if interpreted else "local"}
         if business_only:
             return {"title": "Chatbot métier",
                     "answer": "Posez une question sur une commande, ses documents ou la mémoire métier. Pour une procédure, ouvrez l’assistant de prise en main.",
@@ -132,7 +155,10 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
     rank = {}
     source = "Données Framatex"
     mode = "local"
-    if candidates and not business_only and assistant_gemini.enabled() and allow_generation(user_id):
+    complex_question = _ALL.search(fold(payload.question)) or _COMPARE.search(fold(payload.question))
+    rank_with_gemini = not business_only or (interpreted and complex_question
+                                             and os.getenv("FRAMATEX_BUSINESS_GEMINI_RANKING") == "1")
+    if candidates and rank_with_gemini and assistant_gemini.enabled() and allow_generation(user_id):
         db.close()
         try:
             response = assistant_gemini.answer(payload.question, candidates)
@@ -162,7 +188,7 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
         citations.extend(indexed[item].citation(item) for item in identifiers)
     answer = "\n\n".join("\n".join([section["title"], *(item["text"] for item in section["items"]),
                                    *([section["note"]] if section["note"] else [])]) for section in sections)
-    return {"title": "Framatex Assist", "answer": answer, "sections": sections, "source": source, "mode": mode,
+    return {"title": "Chatbot métier" if business_only else "Framatex Assist", "answer": answer, "sections": sections, "source": source, "mode": mode,
             "conversation": token, "interpretation": "gemini" if interpreted else "local",
             "context_launch_id": result.context.launches[0] if len(result.context.launches) == 1 else None,
             "citations": citations}

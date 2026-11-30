@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import re
 
+from .intake import MAX_TEXT
+
 from sqlalchemy import bindparam, text
 
 TOKENS = re.compile(r'[\wÀ-ÿ]{2,}', flags=re.UNICODE)
@@ -20,7 +22,8 @@ def _postgres(db) -> bool:
 
 
 def _payload(version, analysis):
-    content = (analysis.get('comparison_text') or analysis.get('text_excerpt') or '').strip()
+    content = (analysis.get('extracted_text') or analysis.get('comparison_text') or analysis.get('text_excerpt') or '')
+    content = content.replace('\x00', '').strip()[:MAX_TEXT]
     references = ' '.join(str(field.get('value', '')) for field in analysis.get('fields', [])
                           if field.get('key', '').startswith('reference_') or field.get('key') == 'numero_lancement')
     return {'version_id': version.id, 'content': content,
@@ -68,47 +71,99 @@ def search_content(db, query: str, limit: int = 500) -> dict[str, str]:
     return {version_id: excerpt for version_id, excerpt in rows}
 
 
-def search_visible_versions(db, folder_ids: list[str], terms: list[str], limit: int = 5, *, history: bool = False):
-    """Search within authorized folders, including previous versions on request."""
+def search_visible_versions(db, folder_ids: list[str], terms: list[str], limit: int = 5, *,
+                            history: bool = False, semantic=None):
+    """Rank authorized versions and locate their best matching source passage."""
     if not folder_ids or not _postgres(db):
         return []
     tokens = TOKENS.findall(" ".join(terms))[:8]
     query = " | ".join(f"{token.lower()}:*" for token in tokens)
-    statement = text("""
+    parameters = {"folder_ids": folder_ids, "query": query, "all_terms": query.replace(" | ", " & "),
+                  "history": history, "limit": limit}
+    distance = "NULL::double precision"
+    use_semantic = False
+    if semantic and tokens:
+        schema = db.execute(text("""
+            SELECT quote_ident(n.nspname) FROM pg_extension e
+            JOIN pg_namespace n ON n.oid = e.extnamespace
+            WHERE e.extname = 'vector' AND has_schema_privilege(n.oid, 'USAGE')
+        """)).scalar_one_or_none()
+        if schema:
+            use_semantic = True
+            model, vector = semantic
+            parameters.update(model=model, dimensions=len(vector), embedding=vector)
+            distance = f"""CASE WHEN p.embedding_model = :model
+                                AND cardinality(p.embedding) = :dimensions THEN
+                {schema}.cosine_distance(CAST(p.embedding AS {schema}.vector),
+                                        CAST(CAST(:embedding AS real[]) AS {schema}.vector))
+                END"""
+    statement = text(f"""
         WITH search AS (
             SELECT to_tsquery('simple', framatex_unaccent(:query)) AS terms,
                    to_tsquery('simple', framatex_unaccent(:all_terms)) AS all_terms
+        ), visible AS MATERIALIZED (
+            SELECT d.id AS document_id, d.title, d.doc_type, l.id AS launch_id, l.order_ref,
+                   f.slug AS folder, v.id AS version_id, v.number AS version, v.original_name,
+                   v.number = latest_version.number AS is_current, v.created_at
+            FROM folders f
+            JOIN launches l ON l.id = f.launch_id
+            JOIN documents d ON d.folder_id = f.id AND d.deleted_at IS NULL
+            JOIN document_versions v ON v.document_id = d.id AND v.deleted_at IS NULL
+            CROSS JOIN LATERAL (
+                SELECT max(latest.number) AS number FROM document_versions latest
+                WHERE latest.document_id = d.id AND latest.deleted_at IS NULL
+            ) latest_version
+            WHERE f.id IN :folder_ids AND (:history OR v.number = latest_version.number)
         )
-        SELECT d.id AS document_id, d.title, d.doc_type, l.id AS launch_id, l.order_ref,
-               f.slug AS folder, v.number AS version, v.number = latest_version.number AS is_current,
-               CASE WHEN i.search_vector @@ search.terms THEN
-                  ts_headline('simple', i.content, search.terms,
-                              'StartSel=[, StopSel=], MaxWords=24, MinWords=6, MaxFragments=1')
+        SELECT v.*, p.location,
+               CASE WHEN p.lexical THEN
+                   ts_headline('simple', p.content, search.terms,
+                               'StartSel=[, StopSel=], MaxWords=25, MinWords=6, MaxFragments=1')
+               WHEN p.content IS NOT NULL THEN left(p.content, 350)
+               WHEN i.search_vector @@ search.terms THEN
+                   ts_headline('simple', i.content, search.terms,
+                               'StartSel=[, StopSel=], MaxWords=25, MinWords=6, MaxFragments=1')
                END AS excerpt
-        FROM folders f
-        JOIN launches l ON l.id = f.launch_id
-        JOIN documents d ON d.folder_id = f.id AND d.deleted_at IS NULL
-        JOIN document_versions v ON v.document_id = d.id AND v.deleted_at IS NULL
-        LEFT JOIN document_search_index i ON i.version_id = v.id
+        FROM visible v
+        LEFT JOIN document_search_index i ON i.version_id = v.version_id
         CROSS JOIN search
         CROSS JOIN LATERAL (
-            SELECT max(latest.number) AS number FROM document_versions latest
-            WHERE latest.document_id = d.id AND latest.deleted_at IS NULL
-        ) latest_version
-        CROSS JOIN LATERAL (
-            SELECT to_tsvector('simple', framatex_unaccent(concat_ws(' ', d.title, d.doc_type,
+            SELECT to_tsvector('simple', framatex_unaccent(concat_ws(' ', v.title, v.doc_type,
                                                                       v.original_name))) AS vector
         ) metadata
-        WHERE f.id IN :folder_ids
-          AND (:history OR v.number = latest_version.number)
-          AND (:query = '' OR i.search_vector @@ search.terms OR metadata.vector @@ search.terms)
+        LEFT JOIN LATERAL (
+            SELECT p.content, p.location, ranks.lexical, ranks.distance, ranks.score
+            FROM document_passages p
+            CROSS JOIN LATERAL (
+                SELECT to_tsvector('simple', framatex_unaccent(p.content)) AS vector, {distance} AS distance
+            ) candidate
+            CROSS JOIN LATERAL (
+                SELECT candidate.vector @@ search.terms AS lexical,
+                       ts_rank(candidate.vector, search.terms) AS score, candidate.distance
+            ) ranks
+            WHERE p.version_id = v.version_id AND :query <> ''
+              AND (i.search_vector @@ search.terms OR {str(use_semantic).lower()})
+              AND (ranks.lexical OR ranks.distance <= 0.40)
+            ORDER BY (candidate.vector @@ search.all_terms) DESC, ranks.lexical DESC,
+                     ranks.score DESC, ranks.distance NULLS LAST, p.position
+            LIMIT 1
+        ) p ON true
+        WHERE :query = '' OR i.search_vector @@ search.terms OR metadata.vector @@ search.terms
+                           OR p.content IS NOT NULL
         ORDER BY COALESCE(metadata.vector @@ search.all_terms, false) DESC,
+                 COALESCE(p.lexical AND i.search_vector @@ search.all_terms, false) DESC,
                  COALESCE(metadata.vector @@ search.terms, false) DESC,
                  COALESCE(i.search_vector @@ search.all_terms, false) DESC,
-                 ts_rank(i.search_vector, search.terms) DESC NULLS LAST,
-                 v.created_at DESC, v.id
+                 COALESCE(p.lexical, false) DESC, p.score DESC NULLS LAST,
+                 ts_rank(i.search_vector, search.terms) DESC NULLS LAST, p.distance NULLS LAST,
+                 v.created_at DESC, v.version_id
         LIMIT :limit
     """).bindparams(bindparam("folder_ids", expanding=True))
-    return db.execute(statement, {"folder_ids": folder_ids, "query": query,
-                                  "all_terms": query.replace(" | ", " & "),
-                                  "history": history, "limit": limit}).mappings().all()
+    return db.execute(statement, parameters).mappings().all()
+
+
+def enqueue_document_version(db, version_id: str):
+    if _postgres(db):
+        db.execute(text("""
+            INSERT INTO document_index_jobs (version_id) VALUES (:version_id) ON CONFLICT DO NOTHING
+        """), {"version_id": version_id})

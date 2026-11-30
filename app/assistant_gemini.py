@@ -11,7 +11,9 @@ from typing import Literal
 import httpx
 from google import genai
 from google.genai import errors, types
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
+
+from .business_chat_queries import OrderQuery, today
 
 logger = logging.getLogger(__name__)
 
@@ -32,16 +34,33 @@ class GeminiAnswer(BaseModel):
 
 
 class QuestionIntent(BaseModel):
-    action: Literal["partner_list", "business_question", "unchanged"]
+    action: Literal["partner_list", "business_question", "unchanged", "order_query"]
     party_type: Literal["client", "fournisseur", "atelier"] | None = None
     question: str | None = Field(default=None, max_length=1000)
+    order_query: OrderQuery | None = None
+
+    @model_validator(mode="after")
+    def check_plan(self):
+        if (self.action == "order_query") != (self.order_query is not None):
+            raise ValueError("order_query action requires exactly one order plan")
+        return self
 
 
 _INTENT_INSTRUCTIONS = (
     "Interprète une question du chatbot métier Framatex. Corrige les fautes et rends la demande explicite. "
-    "Choisis partner_list pour lister les partenaires, clients, fournisseurs ou ateliers. "
+    "Choisis order_query pour une recherche, une liste ou un comptage de commandes par statut, client, référence, atelier, date ou échéance. "
+    "Utilise un plan structuré et combine les filtres par ET. Ne choisis cette action que si tous les critères sont représentables. "
+    "Les dates relatives se calculent depuis today; une semaine commence le lundi. Pour une comparaison de périodes, un OU entre champs, "
+    "un classement, un historique, une position dans la liste précédente (par exemple la deuxième), "
+    "un calcul de quantité ou une demande causale, ne réduis pas la demande à un simple filtre. "
+    "Une échéance dépassée signifie date souhaitée passée et commande non clôturée, pas livraison prouvée en retard. "
+    "Scope previous_list uniquement si la question désigne les commandes précédemment affichées; current uniquement si elle désigne le dossier courant; sinon all. "
+    "Préserve les exclusions, les bornes inclusives et les noms littéraux; ne déduis jamais un critère absent. "
+    "Choisis partner_list seulement pour lister les partenaires eux-mêmes, pas leurs commandes. "
     "Renseigne party_type uniquement pour une catégorie explicitement demandée. "
     "Choisis business_question pour reformuler une question métier mal exprimée ou elliptique. "
+    "Pour une recherche dans le contenu (PDF, scan, tableur, etc.), emploie le mot document "
+    "et explicite les termes à rechercher. Conserve à l’identique les références, valeurs et unités citées. "
     "Pour le statut des commandes, utilise si pertinent les expressions en attente, en cours, "
     "à compléter, en validation ou clôturées. Préserve les références, les noms, les négations, "
     "la portée et les demandes multiples. N'invente aucun identifiant, nom ou critère. "
@@ -66,7 +85,7 @@ def answer(question: str, facts: list[dict[str, str]]) -> GeminiAnswer:
 
 
 def interpret(question: str, *, has_order_list: bool, has_launch_context: bool) -> QuestionIntent:
-    return _generate({"question": question, "has_order_list": has_order_list,
+    return _generate({"question": question, "today": today().isoformat(), "has_order_list": has_order_list,
                       "has_launch_context": has_launch_context}, _INTENT_INSTRUCTIONS, QuestionIntent, 1024)
 
 

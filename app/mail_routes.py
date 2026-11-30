@@ -95,6 +95,8 @@ async def import_email(launch_id:str,file:UploadFile=File(...),
         version=DocumentVersion(document_id=doc.id,number=1,original_name=original,disk_name=disk_name,
                                 size=size,sha256=sha,content_type=mime,uploaded_by=user.id)
         db.add(version);db.flush()
+        from .document_search import enqueue_document_version
+        enqueue_document_version(db, version.id)
         x=ArchivedEmail(launch_id=launch.id,document_version_id=version.id,archived_by=user.id,
                         attachments_json=json.dumps(parsed['attachments'],ensure_ascii=False),
                         **{k:parsed[k] for k in ('message_id','subject','sender','recipients','carbon_copy','sent_at_raw','body_excerpt')})

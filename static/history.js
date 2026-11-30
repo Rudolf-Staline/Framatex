@@ -96,8 +96,8 @@ djActivityModule = function() {
 
 // Historique du document, dans la colonne d'actions de la visionneuse.
 const histBaseDocument = operationsDocument;
-operationsDocument = async function(id, versionId = null) {
-  await histBaseDocument(id, versionId);
+operationsDocument = async function(id, versionId = null, location = null) {
+  await histBaseDocument(id, versionId, location);
   const side = overlay.querySelector('.dv-side');
   if (!side || side.querySelector('.hist-doc') || !can('audit.read')) return;   // sans droit d'audit : aucune requête
   try {

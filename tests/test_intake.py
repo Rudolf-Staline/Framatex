@@ -245,3 +245,38 @@ def test_upload_validation_on_preview(client):
     lid=setup(client)
     assert client.post(f'/api/launches/{lid}/intake/preview',files={'file':('bad.pdf',b'not pdf')},headers=H).status_code==422
     assert client.post(f'/api/launches/{lid}/intake/preview',files={'file':('bad.exe',b'123')},headers=H).status_code==422
+
+
+def test_paddle_inference_error_uses_tesseract_with_engine_provenance(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import fitz
+    from app import document_index_worker, intake
+
+    path = tmp_path / "hybrid.pdf"
+    with fitz.open() as pdf:
+        pdf.new_page().insert_text((50, 60), "Couverture native du rapport de transport.")
+        pdf.new_page()
+        pdf.save(path)
+
+    def fail(_image):
+        raise RuntimeError("Paddle inference failure")
+
+    def read(_path, filename, *, ocr_backend):
+        monkeypatch.setenv("FRAMATEX_OCR_BACKEND", ocr_backend)
+        return intake.preview(path, filename)
+
+    monkeypatch.setattr(intake, "_ocr_engine", lambda: SimpleNamespace(
+        read=fail, image_to_string=lambda *_args, **_kwargs: "Référence Quartzpalmeraie",
+    ))
+    monkeypatch.setattr(document_index_worker, "read_safely", read)
+    monkeypatch.setattr(document_index_worker.blob_backend, "resolve", lambda *_: path)
+    row = SimpleNamespace(analysis={}, original_name=path.name, disk_name=path.name,
+                          size=path.stat().st_size, sha256=intake._sha256(path))
+    analysis, retry = document_index_worker._extract(row, "paddle")
+    assert not retry
+    assert analysis["sources"][0]["method"] == "pdf_text"
+    assert analysis["sources"][1]["page"] == 2
+    assert analysis["sources"][1]["ocr_engine"] == "tesseract"
+    assert "Quartzpalmeraie" in analysis["sources"][1]["text"]
+    assert any("PaddleOCR indisponible" in warning for warning in analysis["warnings"])

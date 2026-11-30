@@ -209,6 +209,24 @@ Restent notamment à concevoir ou à valider : permissions **par type documentai
 - Le serveur reste un **prototype local**. Les traitements de fichiers reçus depuis l’extérieur devront être isolés et soumis à une revue de sécurité avant un déploiement dans le système d’information de Framatex.
 
 
+## Chatbot métier et indexation documentaire
+
+Le chatbot répond sur les commandes, les documents et la mémoire métier. L’assistant de prise en main guide vers les rubriques et les procédures. Avec Gemini activé, un premier appel comprend la question et propose une recherche validée par Framatex. Les réponses s’appuient sur les données accessibles au compte connecté. Le tri des extraits par Gemini lors des synthèses et comparaisons est facultatif (`FRAMATEX_BUSINESS_GEMINI_RANKING=1`) et transmet les extraits sélectionnés au fournisseur.
+
+Le service d’indexation lit le texte natif des PDF, DOCX et XLSX ainsi que les fichiers texte et courriels. Il utilise PaddleOCR sur les pages scannées et les images. Il indexe les versions publiées et conserve leur provenance. Une citation ouvre la version exacte. Pour les PDF et tableurs, elle ouvre aussi la page ou la feuille citée lorsqu’elle est connue. Les champs extraits restent à vérifier avant usage métier.
+
+Sur la machine du worker, configurez les mêmes `DATABASE_URL`, schéma PostgreSQL et stockage que l’application. Pour le stockage local, utilisez le même `FRAMATEX_DATA_DIR`. Pour Supabase, réutilisez le même projet, bucket privé et environnement de stockage. Sur une préproduction Vercel, configurez `FRAMATEX_BILAL_DB_SCHEMA=framatex_bilal_preview_v1` et `VERCEL_ENV=preview` sur le worker hors Vercel.
+
+```sh
+python -m pip install -r requirements-ocr.txt
+python -m app.db upgrade
+python -m app.document_index_worker
+```
+
+Le premier démarrage reprend les versions existantes. Le worker peut précharger les modèles OCR avant exploitation avec `python -c "from app.paddle_ocr import PaddleReader; PaddleReader()"`. Si PaddleOCR est indisponible, le worker tente la lecture avec Tesseract. L’option `--ocr tesseract` permet de sélectionner directement ce moteur déjà installé. Ajoutez `--once` pour traiter seulement les tâches disponibles, `--retry` pour relancer les échecs et `--reindex` pour reconstruire après un changement de modèle. Lorsque le worker tourne régulièrement, `FRAMATEX_DOCUMENT_OCR_DEFERRED=1` reporte l’OCR des nouveaux scans après publication.
+
+La recherche par mots-clés fonctionne avec PostgreSQL seul. Pour activer le rapprochement sémantique, activez `vector` sur le projet PostgreSQL/Supabase (`CREATE EXTENSION IF NOT EXISTS vector;`) et exécutez `ollama pull bge-m3` sur un serveur Ollama privé. Renseignez `FRAMATEX_DOCUMENT_EMBEDDINGS_URL` et le même `FRAMATEX_DOCUMENT_EMBEDDINGS_MODEL` côté web et worker, puis relancez l’indexation avec `--reindex`. La recherche vectorielle couvre jusqu’à 256 passages par version. Le texte extrait au-delà reste accessible par mots-clés.
+
 ## Version 0.5 — lecture et classement assistés
 
 Deux innovations ajoutées :

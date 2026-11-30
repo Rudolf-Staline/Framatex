@@ -357,3 +357,123 @@ def test_business_chat_interprets_before_searching_partner_directory(demo, monke
         assert questions[0][0] == "Avec qui on se fournit déjà ?"
         assert result["interpretation"] == "gemini"
         assert result["sections"][0]["title"] == "Partenaires"
+
+
+def test_select_second_order_from_displayed_list(demo, monkeypatch):
+    monkeypatch.setattr(assistant_gemini, "enabled", lambda: False)
+    with TestClient(app) as client:
+        login(client, "admin")
+        listing = ask(client, "Liste les commandes consultables").json()
+        selected = ask(client, "Quel est le statut de la deuxième ?", conversation=listing["conversation"]).json()
+        assert selected["context_launch_id"] == listing["citations"][1]["launch_id"]
+        assert {item["launch_id"] for item in selected["citations"]} == {selected["context_launch_id"]}
+
+
+def test_document_chat_indexes_published_versions_and_respects_permissions(demo, monkeypatch):
+    import pymupdf
+    from sqlalchemy import text
+    from app.document_index_models import DocumentIndexJob, DocumentPassage
+    from app.document_index_worker import claim, process
+
+    monkeypatch.setattr(assistant_gemini, "enabled", lambda: False)
+    monkeypatch.delenv("FRAMATEX_DOCUMENT_EMBEDDINGS_URL", raising=False)
+
+    def pdf_upload(word):
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text((60, 70), "Page de couverture du rapport logistique.")
+            pdf.new_page().insert_text((60, 70), f"Compte rendu du controle de fabrication {word}.")
+            return "rapport.pdf", pdf.tobytes(), "application/pdf"
+
+    def ask_business(client, word):
+        response = client.post("/api/assistant/chat?business_only=true", headers=HEADERS,
+                               json={"question": f"Retrouve le document {word}", "launch_id": demo["B"]})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    with TestClient(app) as client:
+        login(client, "admin")
+        def upload(folder, word):
+            response = client.post(f"/api/launches/{demo['B']}/documents", headers=HEADERS,
+                                   data={"folder": folder, "title": "Rapport logistique", "doc_type": "Autre"},
+                                   files={"file": pdf_upload(word)})
+            assert response.status_code == 201, response.text
+            return response.json()
+
+        rose = upload("rose", "Quarzancien")
+        hidden = upload("vert", "Quarzsecret")
+        response = client.post(f"/api/documents/{rose['id']}/versions", headers=HEADERS,
+                               files={"file": pdf_upload("Quarzactuel")})
+        assert response.status_code == 201, response.text
+        latest = response.json()["latest"]["id"]
+        assert not ask_business(client, "Quarzactuel")["citations"]
+        while job := claim():
+            process(job, "tesseract", None)
+        with SessionLocal() as db:
+            assert db.get(DocumentIndexJob, latest).status == "indexed"
+
+        login(client, "reader")
+        result = ask_business(client, "Quarzactuel")
+        assert len(result["citations"]) == 1 and "Quarzactuel" in result["answer"]
+        assert result["citations"][0]["version_id"] == latest
+        assert result["citations"][0]["location"] == {"page": 2, "method": "pdf_text"}
+        assert not ask_business(client, "Quarzancien")["citations"]
+        assert not ask_business(client, "Quarzsecret")["citations"]
+        previous = ask_business(client, "historique Quarzancien")
+        assert previous["citations"][0]["version_id"] == rose["latest"]["id"]
+        response = client.get(f"/api/document-versions/{latest}/intake")
+        assert response.status_code == 200
+        assert response.json()["indexing_status"] == "indexed"
+
+    with SessionLocal.begin() as db:
+        available = db.scalar(text("SELECT EXISTS (SELECT FROM pg_available_extensions WHERE name = 'vector')"))
+        if available:
+            db.execute(text("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public"))
+            for version in (latest, rose["latest"]["id"], hidden["latest"]["id"]):
+                db.add(DocumentPassage(version_id=version, position=50, content="Emballage et conditionnement",
+                                        location={"page": 2}, embedding=[0.6, 0.8], embedding_model="test"))
+            db.flush()
+            visible_folder = db.scalar(select(Folder.id).where(Folder.launch_id == demo["B"], Folder.slug == "rose"))
+            results = search_visible_versions(db, [visible_folder], ["packaging"], semantic=("test", [0.6, 0.8]))
+            assert [(row["version_id"], row["excerpt"]) for row in results] == [(latest, "Emballage et conditionnement")]
+
+
+@pytest.mark.parametrize("failure", ["network", "quota", "invalid_plan", "list_instead_of_count"])
+def test_business_order_count_clarifies_without_matching_gemini_plan(demo, monkeypatch, failure):
+    sdk_client = assistant_gemini.genai.Client
+    calls = []
+
+    def respond(request):
+        calls.append(request.url.path)
+        if failure == "network":
+            raise httpx.ConnectError("Simulation de panne", request=request)
+        if failure == "quota":
+            return httpx.Response(429, json={"error": {
+                "code": 429, "message": "Simulation de quota", "status": "RESOURCE_EXHAUSTED",
+            }})
+        plan = {"operation": "list"}
+        if failure == "invalid_plan":
+            plan.update(operation="count", date_from="2026-11-01")
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{
+            "text": json.dumps({"action": "order_query", "order_query": plan}),
+        }]}}]})
+
+    monkeypatch.setenv("FRAMATEX_ASSIST_GEMINI_ENABLED", "1")
+    monkeypatch.setenv("FRAMATEX_BUSINESS_GEMINI_RANKING", "0")
+    monkeypatch.setenv("GEMINI_API_KEY", token_urlsafe(24))
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http_client:
+        def client_factory(**kwargs):
+            kwargs["http_options"].httpx_client = http_client
+            return sdk_client(**kwargs)
+
+        monkeypatch.setattr(assistant_gemini.genai, "Client", client_factory)
+        with TestClient(app) as client:
+            login(client, "admin")
+            response = client.post("/api/assistant/chat?business_only=true", headers=HEADERS, json={
+                "question": "Combien de commandes en validation hors client Atlas depuis lundi ?",
+            })
+            assert response.status_code == 200
+            result = response.json()
+            assert result["mode"] == "clarification"
+            assert result["interpretation"] == ("gemini" if failure == "list_instead_of_count" else "local")
+            assert result["citations"] == []
+    assert len(calls) == 1

@@ -565,6 +565,8 @@ def persist_version(db, user, stored, doc, comment, identification=None):
                               sha256=sha, content_type=mime, uploaded_by=user.id)
     doc.versions.append(version)
     db.flush()
+    from .document_search import enqueue_document_version
+    enqueue_document_version(db, version.id)
     if identification:
         db.add(DocumentIdentification(version_id=version.id, **identification))
         from .document_search import index_document_version
