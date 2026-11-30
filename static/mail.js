@@ -7,7 +7,7 @@ function renderMail(){
  const data=state.mailReport||{emails:[],commitments:[],can_import:false,can_review:false};
  const statuses={pending:'En attente',done:'Réalisé',postponed:'Reporté',cancelled:'Annulé'};
  return `<section class="mail-section" aria-label="Courriels et engagements">
-  <div class="section-heading workflow-head"><div><h2>Emails et engagements</h2><small>Archives .eml · obligations proposées et confirmées par un utilisateur</small></div></div>
+  <div class="section-heading workflow-head"><div><h2>Emails et engagements</h2><small>Archives .eml · obligations proposées et confirmées par un utilisateur</small></div>${state.me?.admin?`<button class="primary tiny" id="mail-contact-client">Contacter le client</button>`:''}</div>
   <div class="mail-stats"><div class="mail-stat"><strong>${data.emails.length}</strong><span>Messages archivés</span></div><div class="mail-stat"><strong>${data.commitments.filter(x=>x.status==='pending').length}</strong><span>Engagements en attente</span></div><div class="mail-stat"><strong>${data.commitments.filter(x=>x.status==='done').length}</strong><span>Engagements réalisés</span></div></div>
   <div class="mail-notice">Les emails proviennent uniquement des fichiers .eml déposés volontairement. Les pièces jointes restent dans le fichier d’origine. Aucun engagement n’est créé ni exécuté automatiquement.</div>
   <div class="mail-cols"><div><div class="section-heading"><h3>Courriels du lancement</h3>${data.can_import?`<button class="primary tiny" id="mail-import">${icon('plus')} Importer un email</button>`:''}</div>
@@ -15,6 +15,7 @@ function renderMail(){
    <div><div class="section-heading"><h3>Registre des engagements</h3><small>${data.commitments.length} confirmé(s)</small></div><div class="panel mail-list">${data.commitments.map(c=>`<article class="mail-item"><div class="mail-item-head"><strong>${e(c.description)}</strong><span class="tag ${c.status==='done'?'green':c.status==='pending'?'orange':''}">${e(statuses[c.status]||c.status)}</span></div><div class="workflow-meta">Responsable : ${e(c.responsible)}</div><div class="workflow-meta">Échéance : ${e(c.due_date||'Non précisée')}</div>${c.condition?`<div class="workflow-meta">Condition : ${e(c.condition)}</div>`:''}${c.decision_note?`<p>${e(c.decision_note)}</p>`:''}${data.can_review?`<button class="secondary tiny" data-mail-progress="${e(c.id)}">Mettre à jour le suivi</button>`:''}</article>`).join('')||'<div class="workflow-empty">Aucun engagement confirmé. Importez un email et examinez les propositions.</div>'}</div></div></div></section>`;
 }
 function bindMail(){
+ app.querySelector('#mail-contact-client')?.addEventListener('click',()=>emailComposeForLaunch(state.detail.id));
  app.querySelector('#mail-import')?.addEventListener('click',mailImport);
  app.querySelectorAll('[data-mail-show]').forEach(x=>x.addEventListener('click',()=>mailShow(x.dataset.mailShow)));
  app.querySelectorAll('[data-mail-suggest]').forEach(x=>x.addEventListener('click',()=>mailSuggestions(x.dataset.mailSuggest)));

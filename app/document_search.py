@@ -15,16 +15,29 @@ from sqlalchemy import text
 TOKENS = re.compile(r'[\wÀ-ÿ]{2,}', flags=re.UNICODE)
 
 
+def _safe_database_text(value) -> str:
+    """Return text accepted by PostgreSQL without altering duplicate fingerprints.
+
+    Extractors can legitimately encounter NUL bytes in malformed/binary message
+    bodies. PostgreSQL text columns reject those bytes, so strip only NUL at the
+    search-index boundary. The original file and its SHA-256 remain untouched.
+    """
+    return str(value or '').replace('\x00', ' ')
+
+
 def _postgres(db) -> bool:
     return db.get_bind().dialect.name == 'postgresql'
 
 
 def _payload(version, analysis):
-    content = (analysis.get('comparison_text') or analysis.get('text_excerpt') or '').strip()
+    content = _safe_database_text(
+        analysis.get('comparison_text') or analysis.get('text_excerpt') or ''
+    ).strip()
     references = ' '.join(str(field.get('value', '')) for field in analysis.get('fields', [])
                           if field.get('key', '').startswith('reference_') or field.get('key') == 'numero_lancement')
     return {'version_id': version.id, 'content': content,
-            'title': f'{version.document.title} {version.original_name}', 'references': references}
+            'title': _safe_database_text(f'{version.document.title} {version.original_name}'),
+            'references': _safe_database_text(references)}
 
 
 def index_document_version(db, version, analysis: dict | None):

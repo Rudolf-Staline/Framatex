@@ -55,12 +55,12 @@ function fxShell() {
   const keyOf = button => button.dataset.view || button.dataset.opsView || button.dataset.accView;
   const buttons = new Map([...sidebar.querySelectorAll('.nav-btn')].map(button => [keyOf(button), button]));
   const labels = admin
-    ? {home: 'Accueil', launches: 'Commandes', search: 'Recherche documentaire', experience: 'Mémoire métier', admin: 'Rôles et checklists', audit: 'Historique et audit', pilot: 'Recette pilote'}
+    ? {home: 'Accueil', launches: 'Commandes', search: 'Recherche documentaire', experience: 'Mémoire métier', messaging: 'Messagerie', admin: 'Rôles et checklists', audit: 'Historique et audit', pilot: 'Recette pilote'}
     : {home: 'Mon accueil', launches: 'Mes commandes', search: 'Recherche documentaire', experience: 'Mémoire métier', notifications: 'Mes notifications', actions: 'Mes actions', audit: 'Historique et audit'};
   const groups = [
     ['Travail quotidien', ['home', 'launches', 'myfolders', 'actions', 'notifications', 'search']],
     ['Ressources', ['experience', 'assistant', 'pilot']],
-    [admin ? 'Administration' : 'Contrôle', ['access', 'clients', 'orli', 'admin', 'audit']],
+    [admin ? 'Administration' : 'Contrôle', ['access', 'clients', 'messaging', 'orli', 'admin', 'audit']],
   ];
   const account = buttons.get('account');
   buttons.delete('account');

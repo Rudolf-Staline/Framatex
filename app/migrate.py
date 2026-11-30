@@ -15,7 +15,7 @@ from .core import Base, engine
 
 # Import every registered model before inspecting metadata.
 from . import models, completeness_models, workflow_models, quality_models, intake_models  # noqa: F401
-from . import spec_models, mail_models, impact_sim_models, orli_models, material_models # noqa: F401
+from . import spec_models, mail_models, email_models, impact_sim_models, orli_models, material_models # noqa: F401
 from . import approval_models, sharing_models, pilot_models # noqa: F401
 from . import client_models # noqa: F401
 from . import internal_models # noqa: F401

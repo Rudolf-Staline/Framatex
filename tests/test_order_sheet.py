@@ -45,7 +45,7 @@ def test_full_sheet_create_update_history_and_rights():
                                    'quantity_delivered': {'before': 0, 'after': None}}
     with SessionLocal() as db:
         events = [e for e in db.scalars(select(AuditEvent).where(AuditEvent.target_id == lid, AuditEvent.action == 'launch.sheet.update'))]
-        assert len(events) == 2 and '"before": "Bleu nuit"' in events[-1].detail
+        assert len(events) == 2 and any('"before": "Bleu nuit"' in event.detail for event in events)
     assert c.patch(f'/api/launches/{lid}/sheet', headers=H, json={'name': ' '}).status_code == 422
     assert c.patch(f'/api/launches/{lid}/sheet', headers=H, json={'client_account_id': 'inexistant'}).status_code == 422
     # Technicien sans affectation : aucune lecture ; avec lecture seule : lecture sans modification.

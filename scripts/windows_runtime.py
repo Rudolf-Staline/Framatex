@@ -128,7 +128,7 @@ def repository_processes(processes, root=ROOT, exclude=()):
         cwd = ntpath.normcase(ntpath.normpath(process.get('WorkingDirectory') or ''))
         local_cwd = cwd == repo
         orphan_worker = local_cwd and process.get('IsListener') and 'spawn_main' in command
-        server = ('uvicorn' in command and 'app.main:app' in command) or (
+        server = ('uvicorn' in command and 'app.main:app' in command) or ('-m app.email_worker' in command) or (
             repo + '\\scripts\\windows_runtime.py' in command and ('--worker' in command or ' serve' in command)) or orphan_worker
         venv = repo + '\\.venv\\scripts\\'
         # Exact path boundaries, not C:\\repo matching C:\\repo-other.
@@ -371,6 +371,45 @@ def stop_worker(server, job):
         job.close()
 
 
+def email_worker_enabled():
+    return os.getenv('FRAMATEX_EMAIL_WORKER_ENABLED', '1').strip().lower() in {'1', 'true', 'yes', 'on'}
+
+
+def start_email_worker(runtime_id, logs, sequence=1):
+    """Démarre exactement un worker d'outbox, séparé du serveur HTTP."""
+    out_path = logs / f'email-worker-{runtime_id}-{sequence}.out.log'
+    err_path = logs / f'email-worker-{runtime_id}-{sequence}.err.log'
+    env = {**os.environ, 'PYTHONUNBUFFERED': '1', 'PYTHONIOENCODING': 'utf-8'}
+    for name in ('FRAMATEX_SECRET_INPUT', 'FRAMATEX_DEMO_PASSWORD'):
+        env.pop(name, None)
+    options = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == 'nt' else {'start_new_session': True}
+    with out_path.open('ab') as out, err_path.open('ab') as err:
+        process = subprocess.Popen([sys.executable, '-m', 'app.email_worker',
+                                    '--worker-id', f'{runtime_id}-{sequence}'], cwd=ROOT, env=env,
+                                   stdin=subprocess.DEVNULL, stdout=out, stderr=err, **options)
+    try:
+        job = WindowsJob(process.pid)
+    except BaseException:
+        process.kill(); process.wait(timeout=5)
+        raise
+    return process, job, out_path, err_path
+
+
+def notify_email_worker_stopped(returncode):
+    """Alerte groupée dans la cloche existante ; aucune seconde notification UI."""
+    try:
+        from app.core import SessionLocal
+        from app.notification_service import emit_admins
+        with SessionLocal() as db:
+            emit_admins(db, event_key='email-worker-stopped', kind='email_failure',
+                title='Worker email arrêté anormalement', message=f'Code de sortie {returncode}. Redémarrage contrôlé en cours.',
+                priority='urgent', action_required=True, action_label='Ouvrir la messagerie',
+                target_kind='email_settings', target_id='global')
+            db.commit()
+    except Exception as exc:
+        emit(f'Notification worker email impossible ({type(exc).__name__}); voir le journal séparé.')
+
+
 def health_sample(client, base, pid, runtime_id):
     start = time.monotonic()
     response = client.get(base + '/api/health')
@@ -467,7 +506,8 @@ def supervise(port=8000, demo_email=None, no_browser=False, check_only=False):
     runtime_id = secrets.token_hex(12)
     report = {'runtime_id': runtime_id, 'started_at': datetime.now(timezone.utc).isoformat(), 'checks': [],
               'health': [], 'errors': [], 'native_windows': os.name == 'nt', 'status': 'starting'}
-    server = job = None
+    server = job = email_process = email_job = None
+    email_restarts = 0
     stop = threading.Event()
     checkpoints_done = threading.Event()
     monitor = None
@@ -493,6 +533,14 @@ def supervise(port=8000, demo_email=None, no_browser=False, check_only=False):
                     if time.monotonic() >= deadline:
                         raise RuntimeError('Aucune réponse de la bonne instance après 90 s.')
                     time.sleep(.2)
+        if email_worker_enabled():
+            email_restarts = 1
+            email_process, email_job, email_out, email_err = start_email_worker(runtime_id, logs, email_restarts)
+            report['email_worker'] = {'enabled': True, 'pid': email_process.pid,
+                                      'stdout': str(email_out), 'stderr': str(email_err), 'restarts': 0}
+            emit(f'Worker email : PID {email_process.pid} (mode configuré dans .env).')
+        else:
+            report['email_worker'] = {'enabled': False}
         epoch = time.monotonic()
         report['status'] = 'checking'
         write_json(record_path, report)
@@ -563,6 +611,20 @@ def supervise(port=8000, demo_email=None, no_browser=False, check_only=False):
         emit(f'FRAMATEX : {base}/ — laisser cette fenêtre ouverte. Ctrl+C = arrêt volontaire.')
         announced = False
         while server.poll() is None:
+            if email_process and email_process.poll() is not None:
+                notify_email_worker_stopped(email_process.returncode)
+                if email_restarts >= 4:
+                    report['status'] = 'degraded'
+                    report['errors'].append('Worker email arrêté après trois redémarrages contrôlés.')
+                    emit('Worker email instable : aucun nouveau redémarrage automatique ; serveur web maintenu.')
+                    email_process = None
+                else:
+                    if email_job: email_job.close()
+                    email_restarts += 1
+                    email_process, email_job, email_out, email_err = start_email_worker(runtime_id, logs, email_restarts)
+                    report['email_worker'].update(pid=email_process.pid, stdout=str(email_out), stderr=str(email_err),
+                                                  restarts=email_restarts - 1)
+                    emit(f'Worker email redémarré de façon contrôlée : PID {email_process.pid}.')
             if (checkpoints_done.is_set() or not monitor.is_alive()) and not announced:
                 announced = True
                 good = len(report['health']) == len(CHECKPOINTS) and all(s['ok'] for s in report['health']) and not report['errors']
@@ -588,6 +650,8 @@ def supervise(port=8000, demo_email=None, no_browser=False, check_only=False):
             monitor.join(timeout=13)
         if server:
             stop_worker(server, job)
+        if email_process:
+            stop_worker(email_process, email_job)
         report['stopped_at'] = datetime.now(timezone.utc).isoformat()
         if os.name == 'nt':
             try:

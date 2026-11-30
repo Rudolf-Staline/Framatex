@@ -43,7 +43,8 @@ def _install_postgres_listeners():
         command.stamp(config, "0019")              # tables créées par create_all
         command.upgrade(config, "0020")             # objets de recherche hors metadata
         command.stamp(config, "0021")               # table 0021 déjà créée par create_all
-        command.upgrade(config, "head")             # index et objets postérieurs
+        command.upgrade(config, "0022")             # index de recherche hors metadata
+        command.stamp(config, "head")                # tables email déjà créées par create_all
 
 
 def pytest_sessionstart(session):

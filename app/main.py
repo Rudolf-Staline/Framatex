@@ -33,6 +33,7 @@ from .quality_models import DocumentDatum, CrossDocumentRule, QualityDecision, E
 from .intake_models import ConfirmedField
 from .spec_models import ClientRequirement, SpecificationAmbiguity
 from .mail_models import ArchivedEmail, EmailCommitment
+from .email_models import OutgoingEmail, EmailTemplate, EmailAutomationRule
 from .impact_sim_models import ImpactSimulation
 from .orli_models import OrliImportBatch, OrliImportedLaunch, OrliLink
 from .material_models import MaterialLine, MaterialPlanRevision, MaterialMovement
@@ -85,6 +86,9 @@ async def lifespan(app: FastAPI):
     from .idempotency import purge_expired
     with SessionLocal() as db:
         purge_expired(db)
+    from .email_service import ensure_email_defaults
+    with SessionLocal() as db:
+        ensure_email_defaults(db); db.commit()
     yield
 
 # Profil de production (FRAMATEX_ENV=production) : documentation d'API non publiée, sauf demande explicite.
@@ -897,6 +901,8 @@ app.include_router(workflow_router)
 # Module 0.4 — contrôles à partir des valeurs et fichiers réellement enregistrés.
 from .quality_routes import router as quality_router
 app.include_router(quality_router)
+from .email_routes import router as email_router
+app.include_router(email_router)
 
 # Module 0.5 — suggestions sans classement automatique ni intégration ORLI.
 from .intake_routes import router as intake_router
