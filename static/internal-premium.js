@@ -541,6 +541,7 @@ function fxAuthArt(kicker, title, text) {
 }
 
 renderLogin = function() {
+  resetAssistant();
   overlay.innerHTML = '';
   app.innerHTML = `<div class="login-page fx-auth">${fxAuthArt('Espace FRAMATEX', 'Chaque commande.<br>Chaque document.<br><em>Au bon endroit.</em>', 'Commandes, sous-dossiers, versions et contrôles : l’espace de travail des équipes FRAMATEX.')}
     <section class="login-form-wrap"><a class="fx-auth-back" href="/">${fxIcon('back')}<span>Retour à l’accueil</span></a>
