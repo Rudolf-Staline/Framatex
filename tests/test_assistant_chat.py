@@ -432,18 +432,43 @@ def test_document_chat_indexes_published_versions_and_respects_permissions(demo,
             assert [(row["version_id"], row["excerpt"]) for row in results] == [(latest, "Emballage et conditionnement")]
 
 
-def test_business_order_count_clarifies_when_gemini_is_unavailable(demo, monkeypatch):
-    monkeypatch.setattr(assistant_gemini, "enabled", lambda: True)
+@pytest.mark.parametrize("failure", ["network", "quota", "invalid_plan", "list_instead_of_count"])
+def test_business_order_count_clarifies_without_matching_gemini_plan(demo, monkeypatch, failure):
+    sdk_client = assistant_gemini.genai.Client
+    calls = []
 
-    def unavailable(*args, **kwargs):
-        raise assistant_gemini.GeminiUnavailable()
+    def respond(request):
+        calls.append(request.url.path)
+        if failure == "network":
+            raise httpx.ConnectError("Simulation de panne", request=request)
+        if failure == "quota":
+            return httpx.Response(429, json={"error": {
+                "code": 429, "message": "Simulation de quota", "status": "RESOURCE_EXHAUSTED",
+            }})
+        plan = {"operation": "list"}
+        if failure == "invalid_plan":
+            plan.update(operation="count", date_from="2026-11-01")
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{
+            "text": json.dumps({"action": "order_query", "order_query": plan}),
+        }]}}]})
 
-    monkeypatch.setattr(assistant_gemini, "interpret", unavailable)
-    with TestClient(app) as client:
-        login(client, "admin")
-        result = client.post("/api/assistant/chat?business_only=true", headers=HEADERS, json={
-            "question": "Combien de commandes en validation hors client Atlas depuis lundi ?",
-        }).json()
-        assert result["mode"] == "clarification"
-        assert result["interpretation"] == "local"
-        assert result["citations"] == []
+    monkeypatch.setenv("FRAMATEX_ASSIST_GEMINI_ENABLED", "1")
+    monkeypatch.setenv("FRAMATEX_BUSINESS_GEMINI_RANKING", "0")
+    monkeypatch.setenv("GEMINI_API_KEY", token_urlsafe(24))
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http_client:
+        def client_factory(**kwargs):
+            kwargs["http_options"].httpx_client = http_client
+            return sdk_client(**kwargs)
+
+        monkeypatch.setattr(assistant_gemini.genai, "Client", client_factory)
+        with TestClient(app) as client:
+            login(client, "admin")
+            response = client.post("/api/assistant/chat?business_only=true", headers=HEADERS, json={
+                "question": "Combien de commandes en validation hors client Atlas depuis lundi ?",
+            })
+            assert response.status_code == 200
+            result = response.json()
+            assert result["mode"] == "clarification"
+            assert result["interpretation"] == ("gemini" if failure == "list_instead_of_count" else "local")
+            assert result["citations"] == []
+    assert len(calls) == 1
