@@ -430,3 +430,20 @@ def test_document_chat_indexes_published_versions_and_respects_permissions(demo,
             visible_folder = db.scalar(select(Folder.id).where(Folder.launch_id == demo["B"], Folder.slug == "rose"))
             results = search_visible_versions(db, [visible_folder], ["packaging"], semantic=("test", [0.6, 0.8]))
             assert [(row["version_id"], row["excerpt"]) for row in results] == [(latest, "Emballage et conditionnement")]
+
+
+def test_business_order_count_clarifies_when_gemini_is_unavailable(demo, monkeypatch):
+    monkeypatch.setattr(assistant_gemini, "enabled", lambda: True)
+
+    def unavailable(*args, **kwargs):
+        raise assistant_gemini.GeminiUnavailable()
+
+    monkeypatch.setattr(assistant_gemini, "interpret", unavailable)
+    with TestClient(app) as client:
+        login(client, "admin")
+        result = client.post("/api/assistant/chat?business_only=true", headers=HEADERS, json={
+            "question": "Combien de commandes en validation hors client Atlas depuis lundi ?",
+        }).json()
+        assert result["mode"] == "clarification"
+        assert result["interpretation"] == "local"
+        assert result["citations"] == []

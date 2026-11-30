@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from . import assistant_gemini, document_embeddings
 from .business_chat_queries import execute_order_query
 from .assistant_service import (
-    Conversation, _ALL, _COLLECTIVE_PROBLEMS, _COMPARE, document_terms, fold, partner_directory, retrieve,
+    Conversation, Retrieval, _ALL, _COLLECTIVE_PROBLEMS, _COMPARE, document_terms, fold, partner_directory, retrieve,
 )
 from .core import COOKIE, SECRET_KEY, get_current_user, get_db
 from .models import User
@@ -27,6 +27,7 @@ from .workspace_routes import GuideRequest, guide
 router = APIRouter()
 _limits = OrderedDict()
 _lock = Lock()
+_ORDER_COUNT = re.compile(r"\b(?:combien\s+(?:de|d')|nombre\s+(?:de|d')|compte[rz]?\s+(?:les|mes|nos))\s*(?:commandes|lancements)\b")
 _context_key = digest(SECRET_KEY.encode(), b"framatex-assistant-context", "sha256")
 
 
@@ -93,8 +94,14 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
     directory = re.search(r"\b(?:list\w*|affich\w*|montr\w*)\b\s*(?:[- ]?moi\s+)?(?:(?:les|des|nos|mes)\s+)?\b(partenaires?|fournisseurs?|ateliers?|clients?)\b",
                           fold(question)) if business_only else None
     collective_history = _COLLECTIVE_PROBLEMS.search(fold(question))
-    if intent and intent.action == "order_query" and not collective_history:
-        result = execute_order_query(db, user, intent.order_query, payload.launch_id, context)
+    order_plan = intent.order_query if intent and intent.action == "order_query" else None
+    if business_only and _ORDER_COUNT.search(fold(question)) and (
+        not order_plan or order_plan.operation != "count" or collective_history
+    ):
+        result = Retrieval([], context, "Je n’ai pas pu valider le périmètre du comptage. "
+                           "Précisez les commandes à compter et les critères à appliquer.")
+    elif order_plan and not collective_history:
+        result = execute_order_query(db, user, order_plan, payload.launch_id, context)
     elif not collective_history and (directory or (intent and intent.action == "partner_list")):
         party = directory[1].rstrip("s") if directory else (intent.party_type or "")
         result = partner_directory(db, user, "" if party == "partenaire" else party, context)
