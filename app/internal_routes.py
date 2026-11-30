@@ -462,12 +462,13 @@ def audit_activity(launch_id: str | None = None, document_id: str | None = None,
 
 @router.get("/api/launches/{launch_id}/experience-notes")
 def notes(launch_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from .business_memory_routes import note_visible
     must, _, _, _ = guards()
     must(user, "launch.read")
     must_access(db, user, launch_id)
     must(user, "document.read", "jaune")
     return [note_out(db, row) for row in db.scalars(select(ExperienceNote).where(
-        ExperienceNote.launch_id == launch_id).order_by(ExperienceNote.created_at.desc()))]
+        ExperienceNote.launch_id == launch_id).order_by(ExperienceNote.created_at.desc())) if note_visible(db, user, row)]
 
 
 def note_out(db, row):
@@ -487,7 +488,7 @@ def create_note(launch_id: str, payload: ExperiencePayload,
     must(user, "document.write", "jaune")
     if not payload.party_name.strip():
         raise HTTPException(422, "Nom requis")
-    row = ExperienceNote(launch_id=launch_id, author_id=user.id,
+    row = ExperienceNote(launch_id=launch_id, folder_slug='jaune', author_id=user.id,
                          **payload.model_dump(exclude={"party_name"}), party_name=payload.party_name.strip())
     db.add(row)
     db.flush()
@@ -504,6 +505,7 @@ def experience(party_type: str = "", q: str = "", user: User = Depends(get_curre
     must, permitted, _, _ = guards()
     must(user, "launch.read")
     from .access_control import access_mode, can
+    from .business_memory_routes import note_visible
     if access_mode(user) != "assignments":
         must(user, "document.read", "jaune")
     # Mémoire atelier liée au sous-dossier jaune : commandes où ce sous-dossier est consultable.
@@ -511,7 +513,7 @@ def experience(party_type: str = "", q: str = "", user: User = Depends(get_curre
     if not allowed and access_mode(user) == "assignments":
         raise HTTPException(403, "Accès interdit : habilitation insuffisante")
     return [note_out(db, row) for row in db.scalars(select(ExperienceNote).order_by(ExperienceNote.created_at.desc()))
-            if row.launch_id in allowed and (not party_type or row.party_type == party_type)
+            if row.launch_id in allowed and note_visible(db, user, row) and (not party_type or row.party_type == party_type)
             and q.casefold() in (row.party_name + " " + row.body).casefold()]
 
 
@@ -551,7 +553,8 @@ def client_attachment(request_id: str, document_id: str, number: int,
         ClientOrderDocumentVersion.number == number))
     if not version:
         raise HTTPException(404, "Pièce client introuvable")
-    path = CLIENT_STORAGE / version.disk_name
+    from . import blob_backend
+    path = blob_backend.resolve(CLIENT_STORAGE, version.disk_name)
     if not path.is_file():
         raise HTTPException(503, "Fichier client indisponible")
     audit(db, user, "client.attachment.internal_download", "client_order_document", document_id,

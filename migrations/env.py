@@ -2,7 +2,7 @@
 from alembic import context
 
 import app.all_models  # noqa: F401  (enregistre toutes les tables dans les métadonnées)
-from app.core import Base, engine
+from app.core import Base, engine, PG_SCHEMA
 
 if engine.dialect.name != "postgresql":
     raise SystemExit("Alembic gère la base PostgreSQL ; SQLite garde son migrateur historique (app/migrate.py).")
@@ -17,8 +17,9 @@ def include_object(obj, name, type_, reflected, compare_to):
 
 
 def _configure(connection):
+    options = {'version_table_schema': PG_SCHEMA} if PG_SCHEMA else {}
     context.configure(connection=connection, target_metadata=target_metadata, compare_type=True,
-                      transaction_per_migration=True, include_object=include_object)
+                      transaction_per_migration=True, include_object=include_object, **options)
 
 
 if context.is_offline_mode():

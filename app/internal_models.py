@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column
 from .core import Base, utcnow
 from .models import uid
@@ -59,6 +59,8 @@ class ExperienceNote(Base):
     importance: Mapped[str] = mapped_column(String(20), default="information", server_default="information")
     status: Mapped[str] = mapped_column(String(20), default="open", server_default="open")
     recommendation: Mapped[str | None] = mapped_column(Text, nullable=True)
+    validation_status: Mapped[str] = mapped_column(String(12), default="pending", server_default="pending")
+    preventive_alert_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     evidence_version_id: Mapped[str | None] = mapped_column(ForeignKey("document_versions.id"), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 

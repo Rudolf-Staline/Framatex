@@ -23,7 +23,7 @@ os.environ.setdefault("FRAMATEX_AUTO_MIGRATE", "1")
 
 def _install_postgres_listeners():
     from sqlalchemy import event, inspect, text
-    from app.core import Base
+    from app.core import Base, PG_SCHEMA
 
     @event.listens_for(Base.metadata, "after_drop")
     def _after_drop(target, connection, **kw):
@@ -34,7 +34,7 @@ def _install_postgres_listeners():
 
     @event.listens_for(Base.metadata, "after_create")
     def _after_create(target, connection, **kw):
-        if connection.dialect.name != "postgresql" or "alembic_version" in inspect(connection).get_table_names():
+        if connection.dialect.name != "postgresql" or "alembic_version" in inspect(connection).get_table_names(schema=PG_SCHEMA):
             return
         from alembic import command
         from app.migrate import _alembic_config
@@ -63,7 +63,7 @@ def reset_database():
     """Base vide puis schéma à jour, selon le moteur (SQLite : le démarrage de l'application recrée le
     schéma ; PostgreSQL : migrations Alembic explicites, comme en exploitation)."""
     from sqlalchemy import text
-    from app.core import Base, engine
+    from app.core import Base, PG_SCHEMA, engine
     Base.metadata.drop_all(engine)
     if engine.dialect.name == "postgresql":
         from app.migrate import migrate

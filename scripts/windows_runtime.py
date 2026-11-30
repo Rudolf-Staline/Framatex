@@ -129,6 +129,7 @@ def repository_processes(processes, root=ROOT, exclude=()):
         local_cwd = cwd == repo
         orphan_worker = local_cwd and process.get('IsListener') and 'spawn_main' in command
         server = ('uvicorn' in command and 'app.main:app' in command) or ('-m app.email_worker' in command) or (
+            '-m app.document_index_worker' in command) or (
             repo + '\\scripts\\windows_runtime.py' in command and ('--worker' in command or ' serve' in command)) or orphan_worker
         venv = repo + '\\.venv\\scripts\\'
         # Exact path boundaries, not C:\\repo matching C:\\repo-other.
@@ -395,6 +396,37 @@ def start_email_worker(runtime_id, logs, sequence=1):
     return process, job, out_path, err_path
 
 
+def document_worker_enabled():
+    return os.getenv('FRAMATEX_DOCUMENT_INDEX_WORKER_ENABLED', '0').strip().lower() in {'1', 'true', 'yes', 'on'}
+
+
+def start_document_worker(runtime_id, logs, sequence=1):
+    """Start OCR/indexing outside the web process, optionally from its own venv."""
+    out_path = logs / f'document-worker-{runtime_id}-{sequence}.out.log'
+    err_path = logs / f'document-worker-{runtime_id}-{sequence}.err.log'
+    requested = os.getenv('FRAMATEX_OCR_PYTHON', '').strip()
+    executable = requested or sys.executable
+    if requested and not (Path(requested).is_file() or shutil.which(requested)):
+        raise RuntimeError(f'FRAMATEX_OCR_PYTHON introuvable : {requested}')
+    backend = os.getenv('FRAMATEX_DOCUMENT_INDEX_OCR_BACKEND', 'tesseract').strip().lower()
+    if backend not in {'tesseract', 'paddle'}:
+        raise RuntimeError('FRAMATEX_DOCUMENT_INDEX_OCR_BACKEND doit valoir tesseract ou paddle')
+    env = {**os.environ, 'PYTHONUNBUFFERED': '1', 'PYTHONIOENCODING': 'utf-8'}
+    for name in ('FRAMATEX_SECRET_INPUT', 'FRAMATEX_DEMO_PASSWORD'):
+        env.pop(name, None)
+    options = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == 'nt' else {'start_new_session': True}
+    with out_path.open('ab') as out, err_path.open('ab') as err:
+        process = subprocess.Popen([executable, '-m', 'app.document_index_worker', '--ocr', backend],
+                                   cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
+                                   stdout=out, stderr=err, **options)
+    try:
+        job = WindowsJob(process.pid)
+    except BaseException:
+        process.kill(); process.wait(timeout=5)
+        raise
+    return process, job, out_path, err_path, backend
+
+
 def notify_email_worker_stopped(returncode):
     """Alerte groupée dans la cloche existante ; aucune seconde notification UI."""
     try:
@@ -506,8 +538,9 @@ def supervise(port=8000, demo_email=None, no_browser=False, check_only=False):
     runtime_id = secrets.token_hex(12)
     report = {'runtime_id': runtime_id, 'started_at': datetime.now(timezone.utc).isoformat(), 'checks': [],
               'health': [], 'errors': [], 'native_windows': os.name == 'nt', 'status': 'starting'}
-    server = job = email_process = email_job = None
+    server = job = email_process = email_job = document_process = document_job = None
     email_restarts = 0
+    document_restarts = 0
     stop = threading.Event()
     checkpoints_done = threading.Event()
     monitor = None
@@ -541,6 +574,15 @@ def supervise(port=8000, demo_email=None, no_browser=False, check_only=False):
             emit(f'Worker email : PID {email_process.pid} (mode configuré dans .env).')
         else:
             report['email_worker'] = {'enabled': False}
+        if document_worker_enabled():
+            document_restarts = 1
+            document_process, document_job, document_out, document_err, document_backend = start_document_worker(
+                runtime_id, logs, document_restarts)
+            report['document_worker'] = {'enabled': True, 'pid': document_process.pid,
+                'backend': document_backend, 'stdout': str(document_out), 'stderr': str(document_err), 'restarts': 0}
+            emit(f'Worker documentaire : PID {document_process.pid} (OCR {document_backend}).')
+        else:
+            report['document_worker'] = {'enabled': False}
         epoch = time.monotonic()
         report['status'] = 'checking'
         write_json(record_path, report)
@@ -625,6 +667,20 @@ def supervise(port=8000, demo_email=None, no_browser=False, check_only=False):
                     report['email_worker'].update(pid=email_process.pid, stdout=str(email_out), stderr=str(email_err),
                                                   restarts=email_restarts - 1)
                     emit(f'Worker email redémarré de façon contrôlée : PID {email_process.pid}.')
+            if document_process and document_process.poll() is not None:
+                if document_restarts >= 4:
+                    report['status'] = 'degraded'
+                    report['errors'].append('Worker documentaire arrêté après trois redémarrages contrôlés.')
+                    emit('Worker documentaire instable : indexation suspendue ; serveur web maintenu.')
+                    document_process = None
+                else:
+                    if document_job: document_job.close()
+                    document_restarts += 1
+                    document_process, document_job, document_out, document_err, document_backend = start_document_worker(
+                        runtime_id, logs, document_restarts)
+                    report['document_worker'].update(pid=document_process.pid, backend=document_backend,
+                        stdout=str(document_out), stderr=str(document_err), restarts=document_restarts - 1)
+                    emit(f'Worker documentaire redémarré de façon contrôlée : PID {document_process.pid}.')
             if (checkpoints_done.is_set() or not monitor.is_alive()) and not announced:
                 announced = True
                 good = len(report['health']) == len(CHECKPOINTS) and all(s['ok'] for s in report['health']) and not report['errors']
@@ -652,6 +708,8 @@ def supervise(port=8000, demo_email=None, no_browser=False, check_only=False):
             stop_worker(server, job)
         if email_process:
             stop_worker(email_process, email_job)
+        if document_process:
+            stop_worker(document_process, document_job)
         report['stopped_at'] = datetime.now(timezone.utc).isoformat()
         if os.name == 'nt':
             try:

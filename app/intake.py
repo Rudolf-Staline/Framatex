@@ -138,7 +138,17 @@ def tesseract_diagnostics() -> dict:
                         if missing else "Tesseract prêt.")}
 
 
+def _ocr_engine_name():
+    return "paddle" if os.getenv("FRAMATEX_OCR_BACKEND") == "paddle" else "tesseract"
+
+
 def _ocr_engine():
+    if _ocr_engine_name() == "paddle":
+        from .paddle_ocr import PaddleReader
+        try:
+            return PaddleReader()
+        except Exception as exc:
+            raise OCRProblem("paddle_unavailable", "PaddleOCR indisponible sur le service d’indexation.") from exc
     diagnostic = tesseract_diagnostics()
     if not diagnostic["available"]: raise OCRProblem(diagnostic["code"], diagnostic["message"])
     import pytesseract
@@ -150,6 +160,12 @@ def _ocr_engine():
 
 
 def _ocr_image(image, pytesseract):
+    if _ocr_engine_name() == "paddle":
+        try:
+            return pytesseract.read(image)
+        except Exception as exc:
+            LOG.warning("PaddleOCR inference failed (%s)", type(exc).__name__)
+            raise OCRProblem("paddle_failed", "Échec de lecture avec PaddleOCR.") from exc
     from PIL import ImageEnhance, ImageFilter, ImageOps
     image = ImageOps.exif_transpose(image); image = ImageOps.grayscale(image); image = ImageOps.autocontrast(image, cutoff=1)
     image = ImageEnhance.Contrast(image).enhance(1.35).filter(ImageFilter.MedianFilter(size=3))
@@ -181,6 +197,8 @@ def _read_pdf(path: Path, allow_ocr: bool):
                 message = f"Lecture partielle : {count} pages sur {total} ont été analysées."
                 warnings.append(message); limitations.append(_limit("page_limit", message, analyzed_pages=count, total_pages=total))
             started, chunks, sources, methods, engine = time.monotonic(), [], [], set(), None
+            ocr_available = allow_ocr
+            remaining = LIMITS.max_text
             for index in range(count):
                 number = index + 1
                 if time.monotonic() - started >= LIMITS.document_timeout:
@@ -188,8 +206,15 @@ def _read_pdf(path: Path, allow_ocr: bool):
                     warnings.append(message); limitations.append(_limit("document_timeout", message, analyzed_pages=index, total_pages=total)); break
                 page, native = document[index], document[index].get_text("text", sort=True).strip()
                 if _usable_native_text(native):
-                    value = native[:LIMITS.max_text]; chunks.append(value); sources.append({"page": number, "method": "pdf_text", "text": value}); methods.add("pdf_text"); continue
-                if not allow_ocr:
+                    value = native[:remaining]
+                    chunks.append(value); sources.append({"page": number, "method": "pdf_text", "text": value}); methods.add("pdf_text")
+                    remaining -= len(value) + 1
+                    if remaining <= 0:
+                        limitations.append(_limit("text_limit", "Limite de texte atteinte"))
+                        warnings.append("Lecture partielle : limite de texte atteinte.")
+                        break
+                    continue
+                if not ocr_available:
                     message = f"Page {number} sans texte natif exploitable ; OCR requis."
                     warnings.append(message); limitations.append(_limit("ocr_required", message, page=number)); continue
                 try:
@@ -202,18 +227,22 @@ def _read_pdf(path: Path, allow_ocr: bool):
                     scale = min(LIMITS.render_dpi / 72, (LIMITS.max_image_pixels / area) ** .5)
                     pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), colorspace=fitz.csRGB, alpha=False)
                     from PIL import Image
-                    value = _ocr_image(Image.frombytes("RGB", [pix.width, pix.height], pix.samples), engine).strip()[:LIMITS.max_text]; methods.add("pdf_ocr")
-                    if value: chunks.append(value); sources.append({"page": number, "method": "pdf_ocr", "text": value})
+                    value = _ocr_image(Image.frombytes("RGB", [pix.width, pix.height], pix.samples), engine).strip()[:remaining]; methods.add("pdf_ocr")
+                    if value:
+                        chunks.append(value); sources.append({"page": number, "method": "pdf_ocr", "ocr_engine": _ocr_engine_name(), "text": value})
+                        remaining -= len(value) + 1
+                        if remaining <= 0:
+                            limitations.append(_limit("text_limit", "Limite de texte atteinte"))
+                            warnings.append("Lecture partielle : limite de texte atteinte.")
+                            break
                     else:
                         message = f"Page {number} illisible par OCR."; warnings.append(message); limitations.append(_limit("page_unreadable", message, page=number))
                 except OCRProblem as exc:
-                    LOG.warning("OCR unavailable (%s) for PDF page %s", exc.code, number); warnings.append(exc.message); limitations.append(_limit(exc.code, exc.message, page=number)); break
+                    LOG.warning("OCR unavailable (%s) for PDF page %s", exc.code, number); warnings.append(exc.message); limitations.append(_limit(exc.code, exc.message, page=number)); ocr_available = False
                 except Exception as exc:
                     code = "ocr_timeout" if "timeout" in type(exc).__name__.lower() else "page_unreadable"; message = f"Délai OCR dépassé pour la page {number}." if code == "ocr_timeout" else f"Page {number} illisible par OCR."
                     LOG.warning("OCR failed (%s) for PDF page %s", type(exc).__name__, number); warnings.append(message); limitations.append(_limit(code, message, page=number))
             text = "\n".join(chunks)
-            if len(text) > LIMITS.max_text:
-                text = text[:LIMITS.max_text]; warnings.append("Lecture partielle : limite de texte atteinte."); limitations.append(_limit("text_limit", "Limite de texte atteinte"))
             return text, "pdf_hybrid" if len(methods) > 1 else next(iter(methods), "ocr_required" if allow_ocr else "pdf_text"), warnings, sources, limitations
     except Exception as exc:
         LOG.warning("PDF read failed (%s)", type(exc).__name__)
@@ -246,7 +275,7 @@ def read_document(path: Path, filename: str, allow_ocr=True) -> dict:
                         warnings.append(diagnostic["message"])
                         limitations.append(_limit("ocr_language_missing", diagnostic["message"], missing_languages=diagnostic["missing_languages"]))
                     text = _ocr_image(image.convert("RGB"), engine).strip()[:LIMITS.max_text]
-                method = "image_ocr"; sources = [{"page":1, "method":method, "text":text}]
+                method = "image_ocr"; sources = [{"page":1, "method":method, "ocr_engine": _ocr_engine_name(), "text":text}]
                 if not text: warnings.append("Image illisible par OCR."); limitations.append(_limit("page_unreadable", "Image illisible par OCR", page=1))
             except OCRProblem as exc: method = exc.code; warnings.append(exc.message); limitations.append(_limit(exc.code, exc.message))
             except Exception as exc:

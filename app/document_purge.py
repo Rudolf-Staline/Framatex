@@ -243,6 +243,7 @@ def purge(kind: str, item_id: str, payload: PurgePayload, user: User = Depends(g
 
 def process_purge_queue(db=None) -> dict:
     """Efface les fichiers en attente qui ne sont plus référencés (appelé après chaque purge et au démarrage)."""
+    from . import blob_backend
     from .core import SessionLocal
     from .main import STORAGE
     own = db is None
@@ -254,11 +255,10 @@ def process_purge_queue(db=None) -> dict:
             if still_used:
                 item.outcome, kept = "conservé (encore référencé)", kept + 1
             else:
-                path = STORAGE / item.disk_name
                 try:
-                    path.unlink(missing_ok=True)
+                    blob_backend.discard(STORAGE, item.disk_name)
                     item.outcome, done = "effacé", done + 1
-                except OSError as exc:                     # fichier verrouillé (Windows) : nouvelle tentative au démarrage
+                except (OSError, HTTPException, ValueError) as exc:                     # fichier verrouillé (Windows) : nouvelle tentative au démarrage
                     item.outcome = f"échec : {exc.__class__.__name__}"[:40]
                     continue
             item.done_at = utcnow()

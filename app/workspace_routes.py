@@ -170,7 +170,7 @@ GUIDES = (
      "Ouvrez le dossier de lancement, puis Exigences et clarifications. La présence d'une preuve ne vaut pas validation automatique.", "document.read", "jaune"),
     ("workflow", ("validation", "impact", "modification", "historique", "version"), "Versions et décisions",
      "Ouvrez le dossier concerné, puis Versions et décisions pour examiner les changements et leur prise en compte.", "document.read", None),
-    ("documents", ("deposer", "depot", "ajouter un document", "facture", "bon de livraison", "qr code", "scanner", "document"), "Dépôt et recherche documentaire",
+    ("documents", ("retrouver une piece", "retrouver un document", "deposer", "depot", "ajouter un document", "facture", "bon de livraison", "qr code", "scanner", "document"), "Dépôt et recherche documentaire",
      "Dans Dossiers jaunes, ouvrez un lancement et choisissez le sous-dossier jaune, rose, bleu ou vert. Le QR code ne donne jamais d'accès sans connexion.", "document.read", None),
     ("priorities", ("priorite", "urgence", "tache", "action", "tableau de bord", "retard"), "Actions prioritaires",
      "La vue d'ensemble présente les actions issues des règles documentaires, alertes de modification, exigences, ambiguïtés et échéances d'engagement. Les priorités ne sont pas des décisions automatiques.", "launch.read", None),
@@ -203,6 +203,11 @@ def guide(payload: GuideRequest, user: User = Depends(get_current_user), db: Ses
         return can(u, action, folder) or bool(folder) and any(can(u, action, folder, lid) for lid in assigned_ids)
 
     phrase = _normalize(payload.question)
+    if "memoire metier" in phrase and can(user, "launch.read"):
+        return {"title": "Mémoire métier",
+                "answer": "Ouvrez Mémoire métier pour consulter les retours d’expérience et les fiches partenaires. Filtrez par commande pour retrouver les notes et leurs justificatifs.",
+                "destination": "experience", "launch_id": None, "area": None,
+                "folder": None, "requires_human_action": True, "source": "Guide de navigation intégré · règles locales"}
     hits = [g for g in GUIDES if any(term in phrase for term in g[1])]
     for area, _, title, answer, permission, folder in hits:
         if permission == "admin":

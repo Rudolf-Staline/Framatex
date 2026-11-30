@@ -10,7 +10,10 @@ const DV_ICONS = {
 const dvIcon = name => `<svg class="fx-ico" viewBox="0 0 24 24" aria-hidden="true">${DV_ICONS[name]}</svg>`;
 
 const dvBaseDocument = operationsDocument;
-operationsDocument = async function(id, versionId = null) {
+operationsDocument = async function(id, versionId = null, location = null) {
+  if (location && !findDoc(id)?.versions.some(version => version.id === versionId)) {
+    throw new Error('La version citée n’est plus consultable.');
+  }
   await dvBaseDocument(id, versionId);
   const doc = typeof findDoc === 'function' ? findDoc(id) : null;
   const version = doc && (doc.versions.find(v => v.id === versionId) || doc.latest);
@@ -23,12 +26,12 @@ operationsDocument = async function(id, versionId = null) {
   const side = layout.querySelector('.dv-side');
   while (body.firstChild) side.append(body.firstChild);
   body.append(layout);
-  dvRender(layout.querySelector('.dv-viewer'), version).catch(error => {
+  dvRender(layout.querySelector('.dv-viewer'), version, location).catch(error => {
     layout.querySelector('.dv-stage').innerHTML = `<div class="ops-empty">Aperçu indisponible : ${e(error.message)}</div>`;
   });
 };
 
-async function dvRender(viewer, version) {
+async function dvRender(viewer, version, location) {
   const meta = await api(`/api/document-versions/${version.id}/preview`);
   const stage = viewer.querySelector('.dv-stage');
   const head = `<header class="dv-head"><div><strong>${e(meta.name)}</strong><small>Version ${meta.version}${version.is_current === false ? ' · version historique' : ''}</small></div><div class="dv-tools"></div></header>`;
@@ -37,8 +40,8 @@ async function dvRender(viewer, version) {
   const fullscreen = () => { tools.insertAdjacentHTML('beforeend', `<button type="button" class="dv-btn" data-dv-full title="Plein écran" aria-label="Plein écran">${dvIcon('full')}</button>`);
     tools.querySelector('[data-dv-full]').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : viewer.requestFullscreen?.()).catch?.(() => {}); };
   const base = `/api/document-versions/${version.id}/preview`;
-  if (meta.kind === 'pdf') return dvPdf(stage, tools, base, meta, fullscreen);
-  if (meta.kind === 'excel') { fullscreen(); return dvExcel(stage, tools, base, meta); }
+  if (meta.kind === 'pdf') return dvPdf(stage, tools, base, meta, fullscreen, location?.page);
+  if (meta.kind === 'excel') { fullscreen(); return dvExcel(stage, tools, base, meta, location); }
   fullscreen();
   if (meta.kind === 'image') stage.innerHTML = `<div class="dv-scroll dv-center"><img class="dv-image" src="${base}/image" alt="Aperçu de ${e(meta.name)}"></div>`;
   else if (meta.kind === 'word') stage.innerHTML = `<p class="dv-notice">${e(meta.notice)}</p><article class="dv-scroll dv-doc">${meta.blocks.map(b => b.type === 'table'
@@ -53,8 +56,8 @@ async function dvRender(viewer, version) {
   } else stage.innerHTML = `<div class="ops-empty">Ce format ne peut pas être prévisualisé dans la plateforme.${meta.can_download ? ' Utilisez « Télécharger » pour l’ouvrir avec l’application adaptée.' : ' Le téléchargement n’est pas autorisé pour votre compte.'}</div>`;
 }
 
-function dvPdf(stage, tools, base, meta, fullscreen) {
-  let page = 1, zoom = 1.3, hits = [];
+function dvPdf(stage, tools, base, meta, fullscreen, initialPage) {
+  let page = Math.min(meta.pages, Math.max(1, initialPage || 1)), zoom = 1.3, hits = [];
   tools.innerHTML = `<button type="button" class="dv-btn" data-dv="prev" aria-label="Page précédente">${dvIcon('prev')}</button>
     <span class="dv-page"><input type="number" min="1" max="${meta.pages}" value="1" aria-label="Page" data-dv-page> / ${meta.pages}</span>
     <button type="button" class="dv-btn" data-dv="next" aria-label="Page suivante">${dvIcon('next')}</button>
@@ -94,8 +97,9 @@ function dvPdf(stage, tools, base, meta, fullscreen) {
   draw();
 }
 
-async function dvExcel(stage, tools, base, meta) {
-  let sheet = meta.sheets[0]?.name, offset = 0, formulas = false;
+async function dvExcel(stage, tools, base, meta, location) {
+  const citedSheet = meta.sheets.find(item => item.name === location?.sheet)?.name;
+  let sheet = citedSheet || meta.sheets[0]?.name, offset = 0, formulas = false;
   tools.insertAdjacentHTML('afterbegin', `<label class="dv-toggle"><input type="checkbox" data-dv-formulas> Formules</label>`);
   tools.querySelector('[data-dv-formulas]').onchange = event => { formulas = event.target.checked; stage.querySelectorAll('td[data-f]').forEach(td => { td.textContent = formulas ? td.dataset.f : td.dataset.v; }); };
   stage.innerHTML = `<nav class="dv-sheets" role="tablist" aria-label="Feuilles">${meta.sheets.map(s => `<button type="button" role="tab" data-dv-sheet="${e(s.name)}">${e(s.name)}</button>`).join('')}</nav>
@@ -113,11 +117,12 @@ async function dvExcel(stage, tools, base, meta) {
     more.innerHTML = `${data.total_rows} ligne(s)${data.truncated_cols ? ' · colonnes affichées : 60 premières' : ''}${data.has_more ? ' <button type="button" class="secondary tiny" data-dv-next>Charger 200 lignes de plus</button>' : ''}`;
     more.querySelector('[data-dv-next]')?.addEventListener('click', () => { offset += 200; load(true).catch(showErr); });
   };
-  const select = name => {
-    sheet = name; offset = 0;
+  const select = (name, row = 1) => {
+    sheet = name; offset = Math.floor((row - 1) / 200) * 200;
     stage.querySelectorAll('[data-dv-sheet]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.dvSheet === name)));
     load().catch(showErr);
   };
   stage.querySelectorAll('[data-dv-sheet]').forEach(b => b.onclick = () => select(b.dataset.dvSheet));
-  if (sheet) select(sheet); else grid.innerHTML = '<div class="ops-empty">Classeur sans feuille lisible.</div>';
+  const citedRow = citedSheet && /^[A-Z]+([1-9]\d*)/.exec(location?.cell || '');
+  if (sheet) select(sheet, citedRow ? Number(citedRow[1]) : 1); else grid.innerHTML = '<div class="ops-empty">Classeur sans feuille lisible.</div>';
 }

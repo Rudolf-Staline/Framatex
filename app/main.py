@@ -23,6 +23,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, object_session
 
+from . import blob_backend
 from .active_documents import active_versions, current_version
 from .core import Base, COOKIE, DATA_DIR, ROOT, engine, get_current_user, get_db, hash_password, check_password, make_token, login_limit_key, login_attempt_allowed, record_login_failure, clear_login_failures, utcnow
 from .models import AuditEvent, Document, DocumentVersion, Folder, Launch, LaunchMember, Role, RolePermission, User
@@ -59,6 +60,7 @@ MIMES = {".pdf": "application/pdf", ".docx": "application/vnd.openxmlformats-off
 async def lifespan(app: FastAPI):
     from .migrate import migrate
     limits_mib()
+    blob_backend.validate_configuration()
     from .core import IS_POSTGRES, engine as _engine
     # Contre-pression : pas plus de traitements simultanés (fils de travail) que de connexions à la base
     # par processus. Au-delà, une requête attend son tour au lieu d'échouer sur un pool épuisé.
@@ -66,7 +68,7 @@ async def lifespan(app: FastAPI):
     pool_capacity = _engine.pool.size() + _engine.pool._max_overflow if hasattr(_engine.pool, "_max_overflow") else 40
     threads = int(os.getenv("FRAMATEX_WORKER_THREADS", str(min(40, pool_capacity))))
     anyio.to_thread.current_default_thread_limiter().total_tokens = max(4, threads)
-    if IS_POSTGRES and os.getenv("FRAMATEX_AUTO_MIGRATE", "0") != "1":
+    if IS_POSTGRES and os.getenv("FRAMATEX_AUTO_MIGRATE", "1" if os.getenv("VERCEL") else "0") != "1":
         # PostgreSQL : migrations exécutées de façon contrôlée (python -m app.db upgrade), jamais par
         # chaque processus serveur ; démarrage refusé si le schéma n'est pas à jour.
         from .migrate import postgresql_heads
@@ -121,7 +123,7 @@ app.mount("/assets", StaticFiles(directory=ROOT / "static"), name="assets")
 
 # Pages HTML servies hors /api : landing publique, espace FRAMATEX (application
 # interne existante) et point d'entrée provisoire de l'espace Client.
-HTML_PAGES = {"/", "/espace-framatex", "/espace-client"}
+HTML_PAGES = {"/", "/espace-framatex", "/espace-client", "/setup"}
 
 @app.middleware("http")
 async def request_header_guard(request: Request, call_next):
@@ -484,6 +486,7 @@ async def store_upload(file: UploadFile):
         if total == 0:
             raise HTTPException(422, "Fichier vide")
         await run_in_threadpool(verify_file, target, suffix)
+        await run_in_threadpool(blob_backend.publish, target, MIMES[suffix])
         return original_name, disk_name, total, sha.hexdigest(), MIMES[suffix]
     except BaseException:
         target.unlink(missing_ok=True)
@@ -543,7 +546,7 @@ async def save_direct_upload(db, user, stored, entity, title, doc_type, comment,
         return result
     except BaseException as exc:
         db.rollback()
-        (STORAGE / stored[1]).unlink(missing_ok=True)
+        blob_backend.discard(STORAGE, stored[1])
         if isinstance(exc, IntegrityError):
             raise HTTPException(409, "Conflit de version, recommencez le dépôt") from exc
         raise
@@ -566,6 +569,8 @@ def persist_version(db, user, stored, doc, comment, identification=None):
                               sha256=sha, content_type=mime, uploaded_by=user.id)
     doc.versions.append(version)
     db.flush()
+    from .document_search import enqueue_document_version
+    enqueue_document_version(db, version.id)
     if identification:
         db.add(DocumentIdentification(version_id=version.id, **identification))
         from .document_search import index_document_version
@@ -591,7 +596,7 @@ def download(doc_id: str, number: int, user: User = Depends(get_current_user), d
     version = next((v for v in doc.versions if v.number == number and v.deleted_at is None), None)
     if not version:
         raise HTTPException(404, "Version introuvable")
-    path = STORAGE / version.disk_name
+    path = blob_backend.resolve(STORAGE, version.disk_name)
     if not path.is_file():
         raise HTTPException(503, "Fichier indisponible dans le stockage")
     audit(db, user, "document.download", "document", doc.id, {"version": number})
@@ -922,6 +927,8 @@ app.include_router(mail_router)
 
 from .workspace_routes import router as workspace_router
 app.include_router(workspace_router)
+from .assistant_routes import router as assistant_router
+app.include_router(assistant_router)
 
 # 0.10 — graphe métier et estimations non destructives.
 from .impact_sim_routes import router as impact_sim_router
@@ -988,6 +995,9 @@ app.include_router(order_sheet_router)
 from .document_preview import router as document_preview_router
 app.include_router(document_preview_router)
 
+# First installation only; disabled unless explicitly configured.
+from .setup_routes import router as setup_router
+app.include_router(setup_router)
 # Documents complémentaires facultatifs (0017_optional_documents).
 from .optional_documents import router as optional_documents_router
 app.include_router(optional_documents_router)

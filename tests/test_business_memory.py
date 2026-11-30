@@ -308,3 +308,77 @@ def test_client_account_mapping_is_explicit_and_client_cannot_read_memory(setup)
         assert client.get('/api/workspace/business-memory').status_code == 401
         assert client.get(f"/api/workspace/partners/{existing.json()['id']}").status_code == 401
         assert client.get(f"/api/workspace/partners/{existing.json()['id']}/vigilance").status_code == 401
+
+
+def test_partner_lookup_prioritizes_exact_identity(setup):
+    admin = setup['admin']
+    token = setup['suffix']
+    for variant in ('A', 'B'):
+        exact = admin.post('/api/workspace/partners', headers=H, json={
+            'party_type':'atelier','name':f'Atelier contrôle {variant}{token}'})
+        assert exact.status_code == 201
+    candidates = admin.get('/api/workspace/partners', params={
+        'q':f'Atelier contrôle B{token}', 'party_type':'atelier'}).json()
+    assert [item['match'] for item in candidates[:2]] == ['exact','possible']
+    assert candidates[0]['id'] == exact.json()['id']
+
+
+def test_risk_detection_only_returns_authorized_enabled_incidents(setup):
+    admin, launch, partner = setup['admin'], setup['launch'], setup['partner']
+    base = '/api/workspace/business-memory'
+    risk = '/api/workspace/risk-alerts'
+    params = {'partner_id': partner['id']}
+    body = {'partner_id': partner['id'], 'launch_id': launch['id'], 'folder_slug': 'jaune',
+            'category': 'qualite', 'event_date': '2026-11-12', 'body': 'Incident sur la découpe du lot fictif.',
+            'recommendation': 'Contrôler la coupe avant lancement.'}
+
+    def add(**changes):
+        response = admin.post(base, headers=H, json={**body, **changes})
+        assert response.status_code == 201, response.text
+        return response.json()['id']
+
+    def review(note, **changes):
+        response = admin.post(f'{base}/{note}/validation', headers=H, json={
+            'validation_status': 'validated', 'preventive_alert_enabled': True,
+            'reason': 'Décision de validation pour cette recette.', **changes})
+        assert response.status_code == 200, response.text
+
+    low = add(importance='information', status='resolved')
+    review(low)
+    private = add(launch_id=setup['other']['id'], importance='critique')
+    review(private)
+    high = add(importance='critique', event_date='2026-11-13')
+    review(high)
+    add(importance='critique')
+    review(add(importance='critique'), preventive_alert_enabled=False)
+    review(add(category='retour'))
+    assert admin.get(risk).status_code == 422
+    assert admin.get(risk, params={**params, 'client_account_id': 'autre'}).status_code == 422
+    assert [row['id'] for row in admin.get(risk, params=params).json()['items']] == [high, private, low]
+
+    email = f"bm-creator-{setup['suffix']}@example.test"
+    with SessionLocal() as db:
+        db.add(User(email=email, name='Créateur sur le jaune', password_hash=hash_password(PASSWORD),
+                    roles=[Role(name=f'Créateur risques {setup["suffix"]}', grants=[
+                        RolePermission(action='launch.create'), RolePermission(action='launch.read'),
+                        RolePermission(action='document.read', folder_slug='jaune'),
+                    ])]))
+        db.commit()
+    with TestClient(app) as creator:
+        assert creator.post('/api/auth/login', headers=H, json={'email': email, 'password': PASSWORD}).status_code == 200
+        visible = creator.get(risk, params=params).json()
+        assert visible['count'] == 2 and [item['id'] for item in visible['items']] == [high, low]
+        assert creator.get(risk, params={'client_account_id': 'autre'}).status_code == 403
+        assert creator.get(risk, params={'partner_id': 'inexistant'}).status_code == 404
+    with TestClient(app) as viewer:
+        assert viewer.post('/api/auth/login', headers=H, json={
+            'email': setup['worker_email'], 'password': PASSWORD}).status_code == 200
+        assert viewer.get(risk, params=params).status_code == 403
+
+    changed = admin.patch(f'{base}/{high}', headers=H, json={
+        'recommendation': 'Contrôler la coupe sur un échantillon.', 'reason': 'Consigne de contrôle mise à jour.'
+    })
+    assert changed.status_code == 200
+    assert changed.json()['validation_status'] == 'pending'
+    assert not changed.json()['preventive_alert_enabled']
+    assert high not in [item['id'] for item in admin.get(risk, params=params).json()['items']]

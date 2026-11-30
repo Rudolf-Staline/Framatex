@@ -61,6 +61,23 @@ def test_full_sheet_create_update_history_and_rights():
     assert t.patch(f'/api/launches/{lid}/sheet', headers=H, json={'color': 'Rouge'}).status_code == 403
 
 
+def test_order_sheet_links_selected_partners_in_one_creation():
+    c = chef()
+    suffix = uuid.uuid4().hex
+    ids = [c.post('/api/workspace/partners', headers=H,
+                  json={'party_type': kind, 'name': f'{kind} {suffix}'}).json()['id']
+           for kind in ('client', 'atelier')]
+    body = {'name': f'Commande risque {suffix}', 'partner_ids': [*ids, ids[0]]}
+    assert c.post('/api/order-sheets', headers=H,
+                  json={**body, 'partner_ids': [ids[0], 'inexistant']}).status_code == 404
+    headers = {**H, 'Idempotency-Key': suffix}
+    response = c.post('/api/order-sheets', headers=headers, json=body)
+    assert response.status_code == 201
+    launch = response.json()['id']
+    assert c.post('/api/order-sheets', headers=headers, json=body).json()['id'] == launch
+    assert {row['id'] for row in c.get(f'/api/launches/{launch}/partners').json()} == set(ids)
+
+
 def test_client_request_fields_transfer_to_launch_sheet():
     c = chef()
     pw = secrets.token_urlsafe(16) + 'Aa1!'

@@ -14,55 +14,17 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
+from .core_pg_config import data_dir, database_configuration, install_postgresql_search_path
+
 ROOT = Path(__file__).resolve().parents[1]
-DATA_DIR = Path(os.getenv("FRAMATEX_DATA_DIR", str(ROOT / "data"))).resolve()
+DATA_DIR = data_dir(ROOT)
 DATA_DIR.mkdir(parents=True, exist_ok=True)
-# PostgreSQL est le moteur courant unique. Une indisponibilité ou une configuration
-# absente doit être visible : aucun repli silencieux vers un fichier SQLite neuf.
-# SQLite reste accepté uniquement pour les outils explicites de lecture/migration
-# des anciennes bases et les fixtures historiques isolées.
-DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
-if not DATABASE_URL:
-    raise RuntimeError(
-        "DATABASE_URL PostgreSQL est absente. Démarrez le service PostgreSQL puis "
-        "lancez FRAMATEX avec scripts\\start_windows.cmd. Aucun repli SQLite n'est effectué."
-    )
-if DATABASE_URL.startswith(("postgresql://", "postgres://")):
-    DATABASE_URL = "postgresql+psycopg://" + DATABASE_URL.split("://", 1)[1]
-IS_SQLITE = DATABASE_URL.startswith("sqlite")
-IS_POSTGRES = DATABASE_URL.startswith("postgresql")
-if IS_SQLITE and os.getenv("FRAMATEX_LEGACY_SQLITE_MODE") != "1":
-    raise RuntimeError(
-        "SQLite est réservé aux outils historiques de migration. "
-        "Configurez DATABASE_URL vers PostgreSQL pour exécuter FRAMATEX."
-    )
-if not (IS_SQLITE or IS_POSTGRES):
-    raise RuntimeError("DATABASE_URL doit utiliser PostgreSQL (pilote psycopg 3).")
-
-
-def _engine_options() -> dict:
-    timeout = int(os.getenv("FRAMATEX_DB_POOL_TIMEOUT", "30"))
-    if IS_SQLITE:
-        # Pool dimensionné sur le pool de threads de l'application (40 par défaut) : chaque requête
-        # synchrone occupe au plus une connexion.
-        return {"connect_args": {"check_same_thread": False, "timeout": 15}, "pool_pre_ping": True,
-                "pool_size": int(os.getenv("FRAMATEX_DB_POOL_SIZE", "20")),
-                "max_overflow": int(os.getenv("FRAMATEX_DB_MAX_OVERFLOW", "20")), "pool_timeout": timeout}
-    if IS_POSTGRES:
-        # PostgreSQL : connexions coûteuses côté serveur (≈ 10 Mo chacune) ; pool modéré par processus
-        # (processus × (taille + débordement) doit rester sous max_connections). Fuseau UTC, délais
-        # bornés : une requête ou une attente de verrou anormale échoue au lieu de bloquer le pool.
-        options = (f"-c timezone=UTC -c statement_timeout={int(os.getenv('FRAMATEX_PG_STATEMENT_TIMEOUT_MS', '30000'))}"
-                   f" -c lock_timeout={int(os.getenv('FRAMATEX_PG_LOCK_TIMEOUT_MS', '10000'))}"
-                   f" -c idle_in_transaction_session_timeout={int(os.getenv('FRAMATEX_PG_IDLE_TX_TIMEOUT_MS', '60000'))}")
-        return {"connect_args": {"options": options, "application_name": "framatex"}, "pool_pre_ping": True,
-                "pool_size": int(os.getenv("FRAMATEX_DB_POOL_SIZE", "10")),
-                "max_overflow": int(os.getenv("FRAMATEX_DB_MAX_OVERFLOW", "10")), "pool_timeout": timeout,
-                "pool_recycle": 1800}
-    return {"pool_pre_ping": True}
-
-
-engine = create_engine(DATABASE_URL, **_engine_options())
+DATABASE_URL, engine_config, PG_SCHEMA = database_configuration(ROOT, DATA_DIR)
+IS_POSTGRES = DATABASE_URL.startswith('postgresql')
+IS_SQLITE = DATABASE_URL.startswith('sqlite')
+engine = create_engine(DATABASE_URL, **engine_config)
+if PG_SCHEMA:
+    install_postgresql_search_path(engine, PG_SCHEMA)
 if DATABASE_URL.startswith("sqlite") and ":memory:" not in DATABASE_URL:
     from sqlalchemy import event
 
@@ -101,6 +63,8 @@ def secret_key() -> str:
         if len(env) < 32:
             raise RuntimeError("FRAMATEX_SECRET_KEY doit contenir au moins 32 caractères")
         return env
+    if os.getenv("VERCEL"):
+        raise RuntimeError("FRAMATEX_SECRET_KEY est obligatoire sur Vercel")
     path = DATA_DIR / ".session_secret"
     if not path.exists():
         fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)

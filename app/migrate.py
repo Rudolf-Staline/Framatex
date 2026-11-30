@@ -11,7 +11,7 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from sqlalchemy import inspect, text, Table, Column, String
-from .core import Base, engine
+from .core import Base, engine, PG_SCHEMA
 
 # Import every registered model before inspecting metadata.
 from . import models, completeness_models, workflow_models, quality_models, intake_models  # noqa: F401
@@ -21,7 +21,7 @@ from . import client_models # noqa: F401
 from . import internal_models # noqa: F401
 from . import client_workflow_models # noqa: F401
 from . import document_intake_models # noqa: F401
-from . import document_intelligence_models # noqa: F401
+from . import document_intelligence_models, document_index_models # noqa: F401
 from . import access_models # noqa: F401  (0013_access_management)
 
 # Include the migration ledger in SQLAlchemy metadata so test databases that
@@ -35,7 +35,7 @@ REVISIONS = ('0001_baseline', '0002_launch_scope', '0003_pilot_reports', '0004_c
              '0008_optional_rules', '0009_visible_checklist_duplicates', '0010_document_intake',
              '0011_business_memory', '0012_document_intelligence', '0012b_document_search',
              '0013_access_management', '0014_business_memory_folder_access',
-             '0015_document_soft_deletion', '0016_order_sheet', '0017_optional_documents', '0018_document_purge', '0019_idempotency')
+             '0015_document_soft_deletion', '0016_order_sheet', '0017_optional_documents', '0018_document_purge', '0019_idempotency', '0020_preventive_alerts')
 
 
 def _versions(conn):
@@ -55,9 +55,6 @@ def migrate():
         return _migrate()
 
 
-PG_MIGRATION_LOCK = 727370019            # identifiant du verrou consultatif des migrations FRAMATEX
-
-
 def _alembic_config():
     from alembic.config import Config
     root = Path(__file__).resolve().parents[1]
@@ -72,20 +69,25 @@ def postgresql_heads() -> tuple[str | None, str]:
     from alembic.script import ScriptDirectory
     head = ScriptDirectory.from_config(_alembic_config()).get_current_head()
     with engine.connect() as conn:
-        return MigrationContext.configure(conn).get_current_revision(), head
+        options = {"version_table_schema": PG_SCHEMA} if PG_SCHEMA else {}
+        return MigrationContext.configure(conn, opts=options).get_current_revision(), head
 
 
 def migrate_postgresql():
     from alembic import command
     config = _alembic_config()
     with engine.connect() as lock:
-        lock.execute(text('SELECT pg_advisory_lock(:k)'), {'k': PG_MIGRATION_LOCK})
+        key = f'framatex:{PG_SCHEMA or "default"}'
+        lock.execute(text('SELECT pg_advisory_lock(hashtext(:key))'), {'key': key})
         try:
             with engine.begin() as conn:
+                if PG_SCHEMA:
+                    conn.exec_driver_sql(f'CREATE SCHEMA IF NOT EXISTS "{PG_SCHEMA}"')
+                    conn.exec_driver_sql(f'REVOKE ALL ON SCHEMA "{PG_SCHEMA}" FROM PUBLIC')
                 config.attributes['connection'] = conn
                 command.upgrade(config, 'head')
         finally:
-            lock.execute(text('SELECT pg_advisory_unlock(:k)'), {'k': PG_MIGRATION_LOCK})
+            lock.execute(text('SELECT pg_advisory_unlock(hashtext(:key))'), {'key': key})
             lock.commit()
     current, head = postgresql_heads()
     return [current or 'aucune']
@@ -374,6 +376,14 @@ def _migrate():
             conn.execute(text('CREATE INDEX IF NOT EXISTS ix_idempotency_keys_created_at ON idempotency_keys (created_at)'))
             conn.execute(text('INSERT INTO schema_migrations VALUES (:v, :d)'),
                          {'v':'0019_idempotency','d':datetime.now(timezone.utc).isoformat()})
+        if '0020_preventive_alerts' not in done:
+            columns = {column['name'] for column in inspect(conn).get_columns('internal_experience_notes')}
+            if 'validation_status' not in columns:
+                conn.execute(text("ALTER TABLE internal_experience_notes ADD COLUMN validation_status VARCHAR(12) NOT NULL DEFAULT 'pending'"))
+            if 'preventive_alert_enabled' not in columns:
+                conn.execute(text("ALTER TABLE internal_experience_notes ADD COLUMN preventive_alert_enabled BOOLEAN NOT NULL DEFAULT 0"))
+            conn.execute(text('INSERT INTO schema_migrations VALUES (:v, :d)'),
+                         {'v': '0020_preventive_alerts', 'd': datetime.now(timezone.utc).isoformat()})
         # Defensive consistency check: pre-0.15 historical tables stay untouched.
         cols = {c['name'] for c in inspect(conn).get_columns('launches')}
         if 'restricted' not in cols or 'launch_members' not in inspect(conn).get_table_names():

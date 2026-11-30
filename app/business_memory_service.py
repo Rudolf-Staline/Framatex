@@ -160,6 +160,8 @@ def _serialize_notes(db: Session, grouped):
             "event_date": note.event_date.isoformat() if note.event_date else None,
             "importance": note.importance, "status": note.status,
             "recommendation": note.recommendation,
+            "validation_status": note.validation_status,
+            "preventive_alert_enabled": note.preventive_alert_enabled,
             "evidence_version_id": note.evidence_version_id,
             "order_ref": (launch.order_ref or launch.name) if launch else None,
             "updated_at": (note.updated_at or note.created_at).isoformat(),

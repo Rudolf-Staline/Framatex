@@ -2,6 +2,8 @@
 // Navigation de la mémoire interne : toutes les données viennent des routes /api/workspace.
 const BM_CATEGORY={incident:'Incident',retard:'Retard de livraison',qualite:'Non-conformité qualité',documentaire:'Problème documentaire',modification:'Modification de commande',communication:'Problème de communication',retour:'Retour positif',recommandation:'Recommandation',autre:'Autre'};
 const BM_IMPORTANCE={information:'Information',surveiller:'À surveiller',important:'Important',critique:'Critique'};
+const BM_CRITICALITY={faible:'Faible',moyen:'Moyen',eleve:'Élevé'};
+const BM_VALIDATION={pending:'À valider',validated:'Validé',rejected:'Rejeté'};
 const BM_STATUS={open:'Ouvert',resolved:'Résolu'};
 const BM_TYPE={client:'Client',fournisseur:'Fournisseur',atelier:'Atelier'};
 const BM_FOLDER={jaune:'Sous-dossier jaune',rose:'Sous-dossier rose',bleu:'Sous-dossier bleu',vert:'Sous-dossier vert'};
@@ -11,7 +13,9 @@ const bmOptions=(items,empty)=>`<option value="">${empty}</option>${items.map(([
 function bmMatchLabel(row){return {exact:'Correspondance exacte',alias:'Alias confirmé',reference:'Référence métier',client_account:'Compte Client lié',partial:'Nom partiel',fuzzy:'Nom approchant'}[row.match]||'Correspondance à vérifier'}
 function bmRecognitionPanel(row,{title='Mémoire métier — Partenaire reconnu'}={}){
  const memory=row.memory||{total:0,open_vigilance:0,latest:[],recommendations:[]};
+ const preventive=(memory.latest||[]).filter(note=>note.validation_status==='validated'&&note.preventive_alert_enabled&&note.recommendation);
  return `<section class="bm-recognition" data-bm-recognized="${e(row.id)}"><div class="bm-recognition-head"><span class="bm-memory-icon" aria-hidden="true">${icon('shield')}</span><div><strong>${e(title)}</strong><small>${e(BM_TYPE[row.party_type])} : ${e(row.name)} · ${memory.total} retour(s) accessible(s) · ${memory.open_vigilance} vigilance(s) ouverte(s)</small></div><button class="link" type="button" data-bm-partner="${e(row.id)}">Consulter les retours</button></div>
+ ${preventive.length?`<div class="bm-risk-alert"><strong>Alerte préventive validée</strong>${preventive.slice(0,3).map(note=>`<p>${e(note.recommendation)}</p>`).join('')}</div>`:''}
  <details ${memory.open_vigilance?'open':''}><summary>Dernières expériences et recommandations</summary>${(memory.latest||[]).slice(0,4).map(note=>`<div class="bm-memory-line ${note.status==='open'?'is-open':''}"><div><strong>${e(BM_CATEGORY[note.category]||note.category)} · ${e(BM_IMPORTANCE[note.importance]||note.importance)}</strong><p>${e(note.body)}</p>${note.recommendation?`<p class="bm-recommend"><strong>Recommandation enregistrée :</strong> ${e(note.recommendation)}</p>`:''}<small>${bmDay(note.event_date||note.created_at)} · ${e(note.order_ref||'Retour général')} · ${e(BM_STATUS[note.status]||note.status)}</small></div><button class="link" type="button" data-bm-original="${e(note.id)}">Consulter le retour original</button></div>`).join('')||'<p class="ops-muted">Aucun retour accessible pour ce partenaire.</p>'}</details></section>`;
 }
 function bmBindRecognition(root){
@@ -51,18 +55,36 @@ function bmBindSearch(root,{type,selection,showCreate=true,scope=()=>({}),client
 }
 
 function bmNoteCard(row,actions=false){
- return `<article class="bm-note"><div class="bm-note-head"><strong>${e(BM_CATEGORY[row.category]||row.category)}</strong><span class="ops-pill ${row.status==='resolved'?'ok':'warn'}">${e(BM_STATUS[row.status]||row.status)}</span><span class="ops-pill">${e(BM_IMPORTANCE[row.importance]||row.importance)}</span></div>
+ return `<article class="bm-note"><div class="bm-note-head"><strong>${e(BM_CATEGORY[row.category]||row.category)}</strong><span class="ops-pill ${row.status==='resolved'?'ok':'warn'}">${e(BM_STATUS[row.status]||row.status)}</span><span class="ops-pill">${e(BM_IMPORTANCE[row.importance]||row.importance)}</span><span class="ops-pill">${e(BM_VALIDATION[row.validation_status]||'À valider')}</span>${row.preventive_alert_enabled?'<span class="ops-pill ok">Alerte préventive activée</span>':''}</div>
  <p>${e(row.body)}</p>${row.recommendation?`<p class="bm-recommend"><strong>Action recommandée :</strong> ${e(row.recommendation)}</p>`:''}
  <small>${bmDay(row.event_date||row.created_at)} · ${e(row.author)}${row.launch_id?` · ${e(row.order_ref||'Commande associée')}${row.folder_slug?` · ${e(BM_FOLDER[row.folder_slug]||row.folder_slug)}`:''}`:' · Note générale'}</small>
  <div class="bm-links">${row.launch_id?`<button class="link" data-bm-order="${e(row.launch_id)}">Ouvrir la commande</button>`:''}
  ${row.evidence_version_id?`<button class="link" data-bm-proof="${e(row.evidence_version_id)}">Voir le justificatif</button>`:''}
- ${actions?`<button class="link" data-bm-edit="${e(row.id)}">Corriger / clôturer</button>`:''}</div></article>`;
+ ${actions?`<button class="link" data-bm-edit="${e(row.id)}">Corriger / clôturer</button>`:''}
+ ${actions&&state.me.admin?`<button class="link" data-bm-validate="${e(row.id)}">Statuer sur la validation</button>`:''}</div></article>`;
 }
 function bmBindNotes(root,refresh){
  root.querySelectorAll('[data-bm-order]').forEach(b=>b.onclick=()=>{closeModal();openLaunch(b.dataset.bmOrder).catch(showErr)});
  root.querySelectorAll('[data-bm-proof]').forEach(b=>b.onclick=()=>paperPassport(b.dataset.bmProof));
  root.querySelectorAll('[data-bm-edit]').forEach(b=>b.onclick=()=>bmEditNote(b.dataset.bmEdit,refresh).catch(showErr));
+ root.querySelectorAll('[data-bm-validate]').forEach(b=>b.onclick=()=>bmValidateNote(b.dataset.bmValidate,refresh).catch(showErr));
  root.querySelectorAll('[data-bm-original]').forEach(b=>b.onclick=()=>bmOriginalNote(b.dataset.bmOriginal).catch(showErr));
+}
+async function bmValidateNote(id,refresh){
+ const note=await api(`/api/workspace/business-memory/${encodeURIComponent(id)}`);
+ modal('Valider un retour métier',`<form id="bm-validation"><p class="modal-desc">${e(note.party_name)} · ${e(note.order_ref||'Note générale')}</p>
+ <div class="field"><label for="bm-validation-status">Décision</label><select id="bm-validation-status">${Object.entries(BM_VALIDATION).map(([k,v])=>`<option value="${k}" ${k===note.validation_status?'selected':''}>${v}</option>`).join('')}</select></div>
+ <label><input id="bm-alert" type="checkbox" ${note.preventive_alert_enabled?'checked':''}> Activer l’alerte préventive pour ce retour</label>
+ <p class="ops-muted">Un retour validé, une fiche partenaire et une action préventive sont requis.</p>
+ <div class="field"><label for="bm-validation-reason">Motif de la décision</label><textarea id="bm-validation-reason" minlength="12" maxlength="1000" required></textarea></div>
+ <button class="primary" type="submit">Enregistrer la décision</button></form>`);
+ const status=overlay.querySelector('#bm-validation-status'),alert=overlay.querySelector('#bm-alert');
+ const toggle=()=>{alert.disabled=status.value!=='validated'||!note.recommendation||!note.partner_id;if(alert.disabled)alert.checked=false};
+ status.onchange=toggle;toggle();
+ overlay.querySelector('#bm-validation').onsubmit=async event=>{event.preventDefault();try{
+  await api(`/api/workspace/business-memory/${encodeURIComponent(id)}/validation`,{method:'POST',body:JSON.stringify({validation_status:status.value,preventive_alert_enabled:alert.checked,reason:val('bm-validation-reason')})});
+  closeModal();await refresh();
+ }catch(error){showErr(error)}};
 }
 async function bmEditNote(id,refresh){
  const note=await api(`/api/workspace/business-memory/${id}`);

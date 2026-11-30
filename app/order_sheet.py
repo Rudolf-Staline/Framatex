@@ -9,6 +9,7 @@ Chaque modification est journalisée avec l'ancienne et la nouvelle valeur.
 from __future__ import annotations
 
 from datetime import date
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -17,7 +18,7 @@ from sqlalchemy.orm import Session
 from .access import must_access
 from .client_models import ClientAccount
 from .core import get_current_user, get_db, utcnow
-from .internal_models import LaunchOperations
+from .internal_models import BusinessPartner, LaunchOperations, LaunchPartner
 from .models import User
 
 router = APIRouter()
@@ -54,6 +55,7 @@ class SheetIn(BaseModel):
 
 class SheetCreate(SheetIn):
     name: str = Field(min_length=2, max_length=180)
+    partner_ids: list[Annotated[str, Field(min_length=1, max_length=36)]] = Field(default_factory=list, max_length=3)
 
 
 def _deps():
@@ -141,16 +143,30 @@ def create_with_sheet(payload: SheetCreate, user: User = Depends(get_current_use
     if previous is not None:
         return previous
     import os
+    from .business_memory_routes import scoped_partner
     from .main import FOLDERS
     from .models import Folder, Launch
+
+    partners = []
+    if payload.partner_ids:
+        must(user, "launch.read")
+        for partner_id in sorted(set(payload.partner_ids)):
+            partner = db.get(BusinessPartner, partner_id)
+            if partner is None or scoped_partner(db, user, partner) is None:
+                raise HTTPException(404, "Partenaire introuvable")
+            partners.append(partner)
     launch = Launch(name=payload.name.strip(), created_by=user.id,
                     restricted=os.getenv("FRAMATEX_RESTRICT_NEW_LAUNCHES", "0") == "1")
     db.add(launch)
     db.flush()
     for slug, label in FOLDERS:
         db.add(Folder(launch_id=launch.id, slug=slug, label=label))
-    values = payload.model_dump(exclude_unset=True)
+    values = payload.model_dump(exclude_unset=True, exclude={"partner_ids"})
     changes = apply_sheet(db, user, launch, values)
+    for partner in partners:
+        db.add(LaunchPartner(launch_id=launch.id, partner_id=partner.id))
+        partner.last_activity = utcnow()
+        audit(db, user, "business.partner.link", "launch", launch.id, {"partner_id": partner.id})
     audit(db, user, "launch.create", "launch", launch.id, {"name": launch.name, "orli": None,
           "sheet": {field: change["after"] for field, change in changes.items() if field != "name"}})
     from .main import launch_out

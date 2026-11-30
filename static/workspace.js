@@ -1,7 +1,7 @@
 'use strict';
 // 0.9 — navigation et priorisation, sans décision automatique.
 const PRIORITY_LABELS={urgent:'Échéance dépassée',high:'À examiner',normal:'À suivre'};
-const AREA_TARGETS={documents:'.detail-layout',workflow:'.workflow-root',spec:'.spec-section',mail:'.mail-section'};
+const AREA_TARGETS={documents:'.detail-layout',workflow:'.workflow-root',spec:'.spec-section',mail:'.mail-section',approvals:'#approval-workspace',completeness:'#completeness-workspace',quality:'.quality-root'};
 
 function priorityCard(item){
  const label=PRIORITY_LABELS[item.priority]||'À suivre';
