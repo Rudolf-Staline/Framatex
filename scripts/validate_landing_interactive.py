@@ -46,6 +46,13 @@ def run_desktop(browser, base, out, checks, video):
     start = head()
     checks.append(('1440', 'en-tête complet en haut de page (barre institutionnelle visible)', not start['scrolled'] and start['top'] > 30 and not start['active'], start))
     page.screenshot(path=str(out / 'haut-1440.png'))
+    # Effet « l'image rétrécit » : la photo du hero devient une carte arrondie en descendant, puis revient.
+    shrink = lambda: page.evaluate("(()=>{const s=getComputedStyle(document.querySelector('.hero-photo'));return {scale:new DOMMatrixReadOnly(s.transform).a,radius:parseFloat(s.borderTopLeftRadius)}})()")
+    at_top = shrink(); page.evaluate('scrollTo(0, 420)'); page.wait_for_timeout(700); scrolled = shrink()
+    page.evaluate('scrollTo(0, 0)'); page.wait_for_timeout(700); back = shrink()
+    checks.append(('1440', 'hero : la photo rétrécit en carte au défilement et reprend sa taille en haut',
+                   at_top['scale'] > .99 and scrolled['scale'] < .93 and scrolled['radius'] > 10 and back['scale'] > .99,
+                   {'haut': at_top, 'défilé': scrolled, 'retour': back}))
     # Défilement descendant réel (molette), section par section.
     seen = []
     for _ in range(40):
@@ -137,6 +144,9 @@ def run_reduced_and_nojs(browser, base, out, checks):
     page = context.new_page(); page.goto(base + '/', wait_until='networkidle'); page.wait_for_timeout(300)
     names = page.locator('.hero-line > span').evaluate_all('els=>els.map(e=>getComputedStyle(e).animationName)')
     hidden = page.evaluate("[...document.querySelectorAll('.reveal, .portal, .hero-title')].filter(e=>getComputedStyle(e).opacity!=='1').length")
+    page.evaluate('scrollTo(0, 420)'); page.wait_for_timeout(400)
+    frozen = page.evaluate("getComputedStyle(document.querySelector('.hero-photo')).transform")
+    checks.append(('1440 réduit', 'mouvement réduit : la photo du hero ne rétrécit pas', frozen == 'none', frozen))
     checks.append(('1440 réduit', 'mouvement réduit : titres sans animation, rien de masqué', all(n == 'none' for n in names) and hidden == 0, {'animations': names, 'masqués': hidden}))
     context.close()
     context = browser.new_context(viewport={'width': 1440, 'height': 900}, java_script_enabled=False)

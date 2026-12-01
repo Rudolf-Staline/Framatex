@@ -1082,3 +1082,34 @@ body.lp { padding-top: var(--header-full); }
 @media (max-width: 520px) { .topbar-group > li:first-child { display: none; } .topbar-group > li + li { padding-left: 0; border-left: 0; } }
 @media (prefers-reduced-motion: reduce) { .nav-ico, .site-nav .access-btn { transition: none; } .site-nav ul a:hover .nav-ico, .site-nav .access-btn:hover { transform: none; } }
 @media (max-width: 760px) { .topbar .topbar-item { display: inline-flex; } }
+
+/* =============================================================================
+   Effets « l'image rétrécit » liés au défilement (dans l'esprit des zooms de framatex.net).
+   --hero-progress et --zoom (0 → 1) sont posés par landing.js ; sans JS ou en mouvement réduit,
+   les valeurs par défaut (état final) s'appliquent : rien n'est agrandi ni masqué.
+   ============================================================================= */
+/* Hero (ordinateur) : en descendant, la photo se réduit en carte arrondie dans le panneau bleu nuit. */
+@media (min-width: 1000px) and (hover: hover) and (pointer: fine) {
+  .lp.motion-enabled .hero-split .hero-photo {
+    transform-origin: 100% 45%;
+    transform: translateX(calc(var(--hero-progress, 0) * -28px)) scale(calc(1 - var(--hero-progress, 0) * .17));
+    border-radius: calc(var(--hero-progress, 0) * 30px);
+    box-shadow: 0 34px 70px -40px rgba(0, 10, 30, calc(var(--hero-progress, 0) * .9));
+    will-change: transform;
+  }
+  .lp.motion-enabled .hero-split .hero-curve { opacity: calc(1 - var(--hero-progress, 0) * 1.4); }
+}
+/* Sections : l'image entre agrandie dans son cadre et rétrécit jusqu'à sa taille normale. */
+.lp.motion-enabled .team-media[data-zoom] {
+  transform: scale(calc(.92 + var(--zoom, 1) * .08));
+  border-radius: calc((1 - var(--zoom, 1)) * 22px + 2px);
+}
+.lp.motion-enabled .team-media[data-zoom] img { transform: scale(calc(1.3 - var(--zoom, 1) * .3)); transform-origin: 50% 50%; }
+.lp.motion-enabled .solution-media[data-zoom] { transform: scale(calc(.94 + var(--zoom, 1) * .06)); transform-origin: 50% 60%; }
+.lp.motion-enabled .solution-media[data-zoom] img {
+  transform: translate3d(var(--image-x, 0px), calc(var(--photo-shift, 0px) + var(--image-y, 0px)), 0)
+             scale(calc(var(--photo-scale, 1.2) * (1.22 - var(--zoom, 1) * .22)));
+}
+.craft-grid[data-zoom] picture { display: block; height: 100%; }
+.lp.motion-enabled .craft-grid[data-zoom] picture { transform: scale(calc(1.26 - var(--zoom, 1) * .26)); transform-origin: 50% 40%; }
+.lp.motion-enabled .portals[data-zoom] .portal-media { transform: scale(calc(1.32 - var(--zoom, 1) * .32)); transform-origin: 50% 50%; }

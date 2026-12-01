@@ -156,3 +156,5 @@ def test_landing_header_hero_and_portals_validated_options():
         assert sprite.status_code == 200 and 'id="ph-building-office"' in sprite.text
         css = client.get('/assets/landing/landing.css?v=landing-premium-1').text
         assert 'prefers-reduced-motion: reduce' in css and '.lp.is-ready .hero-line > span' in css
+        # Effets de rétrécissement au défilement : hero (ordinateur) et images des sections.
+        assert html.count('data-zoom') == 4 and '--hero-progress' in css and 'var(--zoom, 1)' in css
