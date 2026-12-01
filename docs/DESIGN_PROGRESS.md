@@ -10,8 +10,8 @@
 
 - [x] Lot 1 — charte, ressources, logos, icônes, typographie
 - [x] Lot 2 — landing (contenu, photos, effets, responsive)
-- [ ] Lot 3 — espace FRAMATEX (menu, tableau de bord, dossier jaune)
-- [ ] Lot 4 — espace technicien/client, interfaces IA, notifications, messagerie, formulaires
+- [x] Lot 3 — espace FRAMATEX (menu, tableau de bord, dossier jaune)
+- [x] Lot 4 — espace technicien/client, interfaces IA, notifications, messagerie, formulaires (harmonisation, sans refonte des écrans)
 - [ ] Lot 5 — tests, régressions, comparaison visuelle, rapport, publication
 
 ## Lot 1 — décisions
@@ -54,6 +54,27 @@
 - **Tests** : `tests/test_landing.py` (+1 test), ordre des sections dans `tests/test_dossier_frontend.cjs`,
   nouvelle recette `scripts/validate_landing_savoir_faire.py` (1440/1024/768/390, mouvement réduit).
 
+## Lots 3 et 4 — décisions
+
+- **Logo officiel** horizontal dans le menu latéral (bleu nuit), les pages de connexion FRAMATEX et
+  l'administration des accès, et sur le visuel de connexion Client. Sur les en-têtes **clairs** de
+  l'espace Client, le logo carré (fond bleu nuit intégré) est conservé : le logo officiel blanc y serait illisible.
+- **Photos de connexion** : les visuels `landing/redesign/` (provenance non documentée) sont remplacés par
+  des photos officielles framatex.net — atelier (Espace FRAMATEX), table de coupe (Espace Client).
+- **Icônes** : une seule famille (Phosphor 2.1.1) dans l'espace interne (`app.js`, `internal-premium.js` —
+  ex-Lucide —, `internal.js`) et l'espace Client (`client/components/ui.js`) ; mémoire métier = cerveau,
+  chatbot = bulle, assistant de navigation = boussole, journal = historique, messagerie = enveloppe.
+- **Dossier Jaune** : cartes des sous-dossiers avec dossier ouvert Phosphor coloré (jaune/rose/bleu/vert) ;
+  pictogrammes PDF / Word / tableur (Material Icon Theme) devant chaque document (`fileIcon`), dans un
+  conteneur interne pour garder la sémantique de tableau ; chiffres tabulaires dans tout l'espace de travail.
+- **Libellés** : « Tableau de bord » / « Mon tableau de bord » (ex-« Accueil ») ; page « Assistant de
+  navigation » (ex-« Assistant de prise en main »), présentée comme « réponses prédéfinies, sans IA ni
+  lecture du contenu des documents » (conforme à `/api/assistant/guide`) ; « Chatbot métier » décrit avec
+  ses sources. Aucune route, vue, `data-view` ni identifiant DOM modifié ; aucun avertissement retiré
+  (données de démonstration, réglages de messagerie, actions sensibles inchangés).
+- **Non modifié volontairement** : écrans d'analyse documentaire, consentements de seconde lecture,
+  messagerie/outbox, droits — seulement l'harmonisation par la charte (polices, couleurs, icônes).
+
 ## Fichiers modifiés (cumul)
 
 `static/brand/tokens.css`, `static/app.js`, `static/styles.css`, `static/design-019.css`,
@@ -71,3 +92,7 @@
   (PostgreSQL 16 local, `FRAMATEX_DB_SCHEMA=framatex_tests`).
 - Lot 2 : `validate_landing_savoir_faire` 66/66 ; `validate_landing_motion` 31/31 ; `validate_partnership_carousel`
   7/7 ; `validate_cinematic_3d` OK ; `tests/test_landing.py` 8/8. Captures : `docs/design-captures/landing-*.jpg`.
+- Lots 3–4 : `validate_internal_ui` (7 parcours, 0 erreur JS), `validate_document_workspace` 9/9,
+  `validate_costume_technician` OK, `validate_buttons_profiles_ui` 135/135 à la 2e exécution — la 1re a échoué
+  une fois sur « [tech.resp] jaune : ouvrir document 2 » parce qu'une fenêtre de document restait ouverte après
+  l'étape « ajouter une version » (capture analysée ; enchaînement de la recette, pas la charte) ; 23/23 JS.

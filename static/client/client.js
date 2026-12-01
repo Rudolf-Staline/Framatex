@@ -18,8 +18,9 @@ const UPLOAD = {
   sizeLabel: '20 Mo',
 };
 const CONTACT_EMAIL = 'contact@framatex.net';
-const LOGO = '/assets/landing/logo-framatex.jpg';
-const AUTH_PHOTO = '/assets/landing/redesign/espace-client.webp';
+const LOGO = '/assets/landing/logo-framatex.jpg'; // logo carré (fond bleu nuit intégré) : en-têtes clairs
+const LOGO_ON_DARK = '/assets/brand/logo-framatex-blanc-480.webp'; // logo officiel horizontal : visuels sombres
+const AUTH_PHOTO = '/assets/landing/savoir-faire/table-de-coupe-1200.webp'; // photo officielle framatex.net
 
 const app = document.getElementById('app');
 const state = { client: null, hadSession: false, notice: '' };
@@ -164,10 +165,10 @@ function publicLayout(content) {
 function authLayout(content, { wide = false } = {}) {
   return publicLayout(`<div class="auth ${wide ? 'auth-wide' : ''}">
       <aside class="auth-visual" aria-hidden="true">
-        <img src="${AUTH_PHOTO}" alt="" width="1448" height="1086" />
+        <img src="${AUTH_PHOTO}" alt="" width="1200" height="801" />
         <div class="auth-fabric"></div>
         <div class="auth-visual-text">
-          <img class="auth-visual-logo" src="${LOGO}" alt="" width="500" height="500" />
+          <img class="auth-visual-logo" src="${LOGO_ON_DARK}" alt="" width="480" height="161" />
           <p class="eyebrow eyebrow-light">Espace Client FRAMATEX</p>
           <p class="auth-visual-title">Vos commandes et vos documents, <em>au même endroit.</em></p>
         </div>
@@ -177,11 +178,11 @@ function authLayout(content, { wide = false } = {}) {
 }
 
 const NAV = [
-  { key: 'requests', href: '#/demandes', label: 'Mes demandes', icon: 'layers' },
+  { key: 'requests', href: '#/demandes', label: 'Mes demandes', icon: 'requests' },
   { key: 'new', href: '#/demandes/nouvelle', label: 'Nouvelle demande', icon: 'plus' },
   { key: 'documents', href: '#/documents-demandes', label: 'Documents', icon: 'folder' },
   { key: 'notifications', href: '#/notifications', label: 'Notifications', icon: 'bell' },
-  { key: 'account', href: '#/compte', label: 'Mon compte', icon: 'users' },
+  { key: 'account', href: '#/compte', label: 'Mon compte', icon: 'account' },
 ];
 // Les trois vues documentaires partagent l'entrée « Documents » et des onglets.
 const NAV_GROUP = { requested: 'documents', shared: 'documents', documents: 'documents' };

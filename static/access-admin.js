@@ -91,7 +91,7 @@ navigate = async function(view) {
 // ------------------------------------------------------------------ mot de passe temporaire
 function accPasswordScreen() {
   state.view = 'password';
-  app.innerHTML = `<div class="login-page"><section class="login-art"><a class="brand" href="/" aria-label="FRAMATEX — retour au site"><img class="brand-mark" src="/assets/landing/logo-framatex.jpg" alt="FRAMATEX" width="500" height="500"><span class="brand-text"><span class="brand-label">Espace FRAMATEX</span><span class="brand-sub">Accès collaborateurs</span></span></a>
+  app.innerHTML = `<div class="login-page"><section class="login-art"><a class="brand" href="/" aria-label="FRAMATEX — retour au site"><img class="brand-mark" src="/assets/brand/logo-framatex-blanc-480.webp" srcset="/assets/brand/logo-framatex-blanc-480.webp 1x, /assets/brand/logo-framatex-blanc-960.webp 2x" alt="FRAMATEX" width="480" height="161"><span class="brand-text"><span class="brand-label">Espace FRAMATEX</span><span class="brand-sub">Accès collaborateurs</span></span></a>
     <div class="login-hero"><span class="eyebrow">PREMIÈRE CONNEXION</span><h1>Choisissez<br>votre mot de passe.</h1><p>Le mot de passe transmis par votre responsable est temporaire. Il doit être remplacé avant d'accéder aux commandes.</p></div></section>
     <section class="login-form-wrap"><form id="acc-password-form" class="login-form" novalidate><div class="page-kicker">SÉCURITÉ DU COMPTE</div><h2 style="margin-top:16px">Nouveau mot de passe</h2>
       <p>${e(state.me.name)} · ${e(state.me.email)}</p><div id="acc-password-error" role="alert"></div>

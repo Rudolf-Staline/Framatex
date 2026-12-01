@@ -172,8 +172,8 @@ async function renderAssistantPage(business){
  if(business&&!state.launches?.length)try{state.launches=await api('/api/launches')}catch{state.launches=[]}
  if(state.view!==view)return;
  const recent=(state.launches||[]).slice(0,3);
- const title=business?'Chatbot métier':'Assistant de prise en main';
- const intro=business?'Interrogez les commandes, les documents et la mémoire métier.':'Retrouvez une rubrique et suivez les procédures de la plateforme.';
+ const title=business?'Chatbot métier':'Assistant de navigation';
+ const intro=business?'Questions sur les commandes, les documents et la mémoire métier, avec les sources consultées.':'Trouver une rubrique et suivre les procédures de la plateforme : réponses prédéfinies, sans IA ni lecture du contenu des documents.';
  const details=business?`<div class="assistant-context-links">${recent.map(l=>`<button data-assistant-launch="${e(l.id)}">${icon('folder')}<span><strong>${e(l.order_ref||l.name)}</strong><small>${e(l.name)}</small></span>${icon('arrow')}</button>`).join('')}</div>
    <p id="assistant-scope" role="status"></p>`:`<div class="assistant-context-links">
    <button data-view="launches">${icon('folder')}<span><strong>Dossiers jaunes</strong></span>${icon('arrow')}</button>

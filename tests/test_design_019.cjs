@@ -32,7 +32,7 @@ assert(assistant.includes('e(source.entry.label)'));
 assert(assistant.includes('assistantThread'));
 assert(assistant.includes('guideNavigation'));
 assert(assistant.includes('e(response.answer)'));
-assert(assistant.includes('Assistant de prise en main'));
+assert(assistant.includes("business?'Chatbot métier':'Assistant de navigation'"));
 assert(workspace.includes('function openGuideDrawer()'));
 const renderContext=vm.createContext({
  icon:()=>'',e:value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),

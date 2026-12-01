@@ -49,7 +49,7 @@ def run(qa, browser, server, captures):
         qa.check("Assistant Chromium", "Historique email autorisé, cité et qualifié sans prétendre à la réception", True)
 
         page.locator('.sidebar [data-view="assistant"]').click()
-        expect(page.locator("h1")).to_have_text("Assistant de prise en main")
+        expect(page.locator("h1")).to_have_text("Assistant de navigation")
         answer = submit(page, "Où déposer une facture ?")
         expect(answer).to_contain_text("sous-dossier vert")
         qa.check("Assistant Chromium", "Assistant de navigation distinct du chatbot métier", True)

@@ -16,10 +16,10 @@ const fxStore = {
 };
 const fxNotes = {value: null, at: 0};
 const FX_SVG = {
-  collapse: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m11 17-5-5 5-5M18 17l-5-5 5-5"/></svg>',
-  go: '<svg class="fx-row-go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
-  bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
-  user: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
+  collapse: '<svg class="ph" viewBox="0 0 256 256" aria-hidden="true"><path d="M205.66,202.34a8,8,0,0,1-11.32,11.32l-80-80a8,8,0,0,1,0-11.32l80-80a8,8,0,0,1,11.32,11.32L131.31,128ZM51.31,128l74.35-74.34a8,8,0,0,0-11.32-11.32l-80,80a8,8,0,0,0,0,11.32l80,80a8,8,0,0,0,11.32-11.32Z"/></svg>',
+  go: '<svg class="fx-row-go ph" viewBox="0 0 256 256" aria-hidden="true"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></svg>',
+  bell: '<svg class="ph" viewBox="0 0 256 256" aria-hidden="true"><path d="M221.8,175.94C216.25,166.38,208,139.33,208,104a80,80,0,1,0-160,0c0,35.34-8.26,62.38-13.81,71.94A16,16,0,0,0,48,200H88.81a40,40,0,0,0,78.38,0H208a16,16,0,0,0,13.8-24.06ZM128,216a24,24,0,0,1-22.62-16h45.24A24,24,0,0,1,128,216ZM48,184c7.7-13.24,16-43.92,16-80a64,64,0,1,1,128,0c0,36.05,8.28,66.73,16,80Z"/></svg>',
+  user: '<svg class="ph" viewBox="0 0 256 256" aria-hidden="true"><path d="M230.92,212c-15.23-26.33-38.7-45.21-66.09-54.16a72,72,0,1,0-73.66,0C63.78,166.78,40.31,185.66,25.08,212a8,8,0,1,0,13.85,8c18.84-32.56,52.14-52,89.07-52s70.23,19.44,89.07,52a8,8,0,1,0,13.85-8ZM72,96a56,56,0,1,1,56,56A56.06,56.06,0,0,1,72,96Z"/></svg>',
 };
 
 function fxInitials(name) {
@@ -55,8 +55,8 @@ function fxShell() {
   const keyOf = button => button.dataset.view || button.dataset.opsView || button.dataset.accView;
   const buttons = new Map([...sidebar.querySelectorAll('.nav-btn')].map(button => [keyOf(button), button]));
   const labels = admin
-    ? {home: 'Accueil', launches: 'Commandes', search: 'Recherche documentaire', experience: 'Mémoire métier', chatbot: 'Chatbot métier', assistant: 'Assistant de navigation', messaging: 'Messagerie', admin: 'Rôles et checklists', audit: 'Historique et audit', pilot: 'Recette pilote'}
-    : {home: 'Mon accueil', launches: 'Mes commandes', search: 'Recherche documentaire', experience: 'Mémoire métier', notifications: 'Mes notifications', actions: 'Mes actions', audit: 'Historique et audit'};
+    ? {home: 'Tableau de bord', launches: 'Commandes', search: 'Recherche documentaire', experience: 'Mémoire métier', chatbot: 'Chatbot métier', assistant: 'Assistant de navigation', messaging: 'Messagerie', admin: 'Rôles et checklists', audit: 'Historique et audit', pilot: 'Recette pilote'}
+    : {home: 'Mon tableau de bord', launches: 'Mes commandes', search: 'Recherche documentaire', experience: 'Mémoire métier', notifications: 'Mes notifications', actions: 'Mes actions', audit: 'Historique et audit'};
   const groups = [
     ['Travail quotidien', ['home', 'launches', 'myfolders', 'actions', 'notifications', 'search']],
     ['Ressources', ['experience', 'chatbot', 'assistant', 'pilot']],
@@ -366,13 +366,13 @@ async function fxHome() {
     admin ? api('/api/admin/client-order-requests').catch(() => []) : Promise.resolve(null),
   ]);
   state.view = 'home'; state.operationsDashboard = report; state.priorities = report.priorities;
-  const label = admin ? 'Accueil' : 'Mon accueil';
+  const label = admin ? 'Tableau de bord' : 'Mon tableau de bord';
   const name = fxFirstName(state.me.name);
   if (admin) {
     const shortcuts = [
       ...(can('launch.create') ? [['new', 'plus', 'Nouvelle commande', true]] : []),
       ['search', 'search', 'Recherche documentaire'],
-      ['access', 'users', 'Collaborateurs et habilitations'], ['clients', 'users', 'Clients et demandes'], ['experience', 'file', 'Mémoire métier'],
+      ['access', 'users', 'Collaborateurs et habilitations'], ['clients', 'users', 'Clients et demandes'], ['experience', 'brain', 'Mémoire métier'],
     ];
     state.dashState = 'missing'; state.dashFilter = 'all'; state.dashShowAll = false;
     mount(`<div class="fx-home dj-dash">
@@ -400,7 +400,7 @@ async function fxHome() {
     const pending = (report.pending_validation_documents || []).length;
     const quick = [['myfolders', 'folder', 'Mes sous-dossiers', 'Commande par commande, avec vos actions autorisées'],
       ['search', 'search', 'Recherche documentaire', 'Uniquement dans vos sous-dossiers'],
-      ...(memory ? [['experience', 'file', 'Mémoire métier', 'Retours sur vos sous-dossiers']] : []),
+      ...(memory ? [['experience', 'brain', 'Mémoire métier', 'Retours sur vos sous-dossiers']] : []),
       ['assistant', 'layers', 'Assistant', 'Procédures et bons écrans'], ['account', 'users', 'Mon compte', 'Mot de passe et préférences']];
     state.dashState = 'missing'; state.dashFilter = 'all'; state.dashShowAll = false;
     mount(`<div class="fx-home dj-dash">
@@ -449,19 +449,19 @@ operationsHome = fxHome;
 accEmptyHome = function() { return fxHome().catch(showErr); };
 
 // ------------------------------------------------------------------ sessions : sortie volontaire
-// Icônes Lucide (ISC, lucide.dev) intégrées en SVG : aucune dépendance chargée.
-const FX_LUCIDE = {
-  mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
-  lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
-  eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
-  eyeOff: '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>',
-  back: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
-  logIn: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/>',
-  logOut: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
-  loader: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
-  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+// Icônes Phosphor (MIT, voir static/brand/icons/NOTICE.md) intégrées en SVG : aucune dépendance chargée.
+const FX_LUCIDE = { /* Phosphor Icons 2.1.1 (MIT), style Regular — nom historique conservé */
+  mail: '<path d="M224,48H32a8,8,0,0,0-8,8V192a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A8,8,0,0,0,224,48ZM203.43,64,128,133.15,52.57,64ZM216,192H40V74.19l82.59,75.71a8,8,0,0,0,10.82,0L216,74.19V192Z"/>',
+  lock: '<path d="M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Z"/>',
+  eye: '<path d="M247.31,124.76c-.35-.79-8.82-19.58-27.65-38.41C194.57,61.26,162.88,48,128,48S61.43,61.26,36.34,86.35C17.51,105.18,9,124,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208s66.57-13.26,91.66-38.34c18.83-18.83,27.3-37.61,27.65-38.4A8,8,0,0,0,247.31,124.76ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.47,133.47,0,0,1,25,128,133.33,133.33,0,0,1,48.07,97.25C70.33,75.19,97.22,64,128,64s57.67,11.19,79.93,33.25A133.46,133.46,0,0,1,231.05,128C223.84,141.46,192.43,192,128,192Zm0-112a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Z"/>',
+  eyeOff: '<path d="M53.92,34.62A8,8,0,1,0,42.08,45.38L61.32,66.55C25,88.84,9.38,123.2,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208a127.11,127.11,0,0,0,52.07-10.83l22,24.21a8,8,0,1,0,11.84-10.76Zm47.33,75.84,41.67,45.85a32,32,0,0,1-41.67-45.85ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.16,133.16,0,0,1,25,128c4.69-8.79,19.66-33.39,47.35-49.38l18,19.75a48,48,0,0,0,63.66,70l14.73,16.2A112,112,0,0,1,128,192Zm6-95.43a8,8,0,0,1,3-15.72,48.16,48.16,0,0,1,38.77,42.64,8,8,0,0,1-7.22,8.71,6.39,6.39,0,0,1-.75,0,8,8,0,0,1-8-7.26A32.09,32.09,0,0,0,134,96.57Zm113.28,34.69c-.42.94-10.55,23.37-33.36,43.8a8,8,0,1,1-10.67-11.92A132.77,132.77,0,0,0,231.05,128a133.15,133.15,0,0,0-23.12-30.77C185.67,75.19,158.78,64,128,64a118.37,118.37,0,0,0-19.36,1.57A8,8,0,1,1,106,49.79,134,134,0,0,1,128,48c34.88,0,66.57,13.26,91.66,38.35,18.83,18.83,27.3,37.62,27.65,38.41A8,8,0,0,1,247.31,131.26Z"/>',
+  back: '<path d="M224,128a8,8,0,0,1-8,8H59.31l58.35,58.34a8,8,0,0,1-11.32,11.32l-72-72a8,8,0,0,1,0-11.32l72-72a8,8,0,0,1,11.32,11.32L59.31,120H216A8,8,0,0,1,224,128Z"/>',
+  logIn: '<path d="M141.66,133.66l-40,40a8,8,0,0,1-11.32-11.32L116.69,136H24a8,8,0,0,1,0-16h92.69L90.34,93.66a8,8,0,0,1,11.32-11.32l40,40A8,8,0,0,1,141.66,133.66ZM200,32H136a8,8,0,0,0,0,16h56V208H136a8,8,0,0,0,0,16h64a8,8,0,0,0,8-8V40A8,8,0,0,0,200,32Z"/>',
+  logOut: '<path d="M120,216a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V40a8,8,0,0,1,8-8h64a8,8,0,0,1,0,16H56V208h56A8,8,0,0,1,120,216Zm109.66-93.66-40-40a8,8,0,0,0-11.32,11.32L204.69,120H112a8,8,0,0,0,0,16h92.69l-26.35,26.34a8,8,0,0,0,11.32,11.32l40-40A8,8,0,0,0,229.66,122.34Z"/>',
+  loader: '<path d="M232,128a104,104,0,0,1-208,0c0-41,23.81-78.36,60.66-95.27a8,8,0,0,1,6.68,14.54C60.15,61.59,40,93.27,40,128a88,88,0,0,0,176,0c0-34.73-20.15-66.41-51.34-80.73a8,8,0,0,1,6.68-14.54C208.19,49.64,232,87,232,128Z"/>',
+  shield: '<path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0ZM82.34,141.66a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32l-56,56a8,8,0,0,1-11.32,0Z"/>',
 };
-function fxIcon(name, cls = 'fx-ico') { return `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${FX_LUCIDE[name]}</svg>`; }
+function fxIcon(name, cls = 'fx-ico') { return `<svg class="${cls} ph" viewBox="0 0 256 256" aria-hidden="true" focusable="false">${FX_LUCIDE[name]}</svg>`; }
 
 // Efface de la mémoire de la page les données chargées pendant la session.
 function fxForgetSession() {
@@ -532,9 +532,9 @@ function fxPasswordToggles(root) {
 
 function fxAuthArt(kicker, title, text) {
   return `<section class="login-art fx-auth-art" aria-hidden="false">
-    <img class="fx-auth-photo" src="/assets/landing/redesign/espace-framatex.webp" alt="" width="1448" height="1086" decoding="async">
+    <img class="fx-auth-photo" src="/assets/landing/savoir-faire/atelier-tissus-1100.webp" alt="" width="1100" height="707" decoding="async">
     <div class="fx-auth-fabric" aria-hidden="true"></div>
-    <a class="brand" href="/" aria-label="FRAMATEX — retour à l’accueil"><img class="brand-mark" src="/assets/landing/logo-framatex.jpg" alt="FRAMATEX" width="500" height="500"></a>
+    <a class="brand" href="/" aria-label="FRAMATEX — retour à l’accueil"><img class="brand-mark" src="/assets/brand/logo-framatex-blanc-480.webp" srcset="/assets/brand/logo-framatex-blanc-480.webp 1x, /assets/brand/logo-framatex-blanc-960.webp 2x" alt="FRAMATEX" width="480" height="161"></a>
     <div class="login-hero"><p class="fx-auth-kicker">${e(kicker)}</p><h1>${title}</h1><p>${e(text)}</p></div>
     <p class="login-caption">Villeneuve-d’Ascq <span aria-hidden="true">—</span> Casablanca</p></section>`;
 }

@@ -315,7 +315,7 @@ function djFolderTitle(slug) { return `Sous-dossier ${DJ_FOLDERS[slug].color}`; 
 function djFolderCards() {
   return `<div class="dj-folders" aria-label="Sous-dossiers">${state.detail.folders.map(folder => {
     const meta = DJ_FOLDERS[folder.slug];
-    const heading = `<span class="dj-folder-top"><span class="dj-folder-icon">${icon('folder')}</span><span><strong class="dj-folder-name">${djFolderTitle(folder.slug)}</strong>${meta.name&&!meta.name.startsWith('Sous-dossier')?`<span class="dj-folder-function">${e(meta.name)}</span>`:''}</span></span>`;
+    const heading = `<span class="dj-folder-top"><span class="dj-folder-icon">${folderIcon(folder.slug)}</span><span><strong class="dj-folder-name">${djFolderTitle(folder.slug)}</strong>${meta.name&&!meta.name.startsWith('Sous-dossier')?`<span class="dj-folder-function">${e(meta.name)}</span>`:''}</span></span>`;
     if (!folder.can_read) {
       return `<article class="folder-card dj-folder is-locked" data-folder="${folder.slug}">${heading}<span class="dj-folder-meta">${icon('lock')} ${e(folder.access_label || 'Accès restreint')}</span></article>`;
     }
@@ -452,7 +452,7 @@ function djDocumentsPanel() {
 // Ligne d'une pièce hors checklist (autres pièces, documents complémentaires).
 function djOtherRow(doc, duplicates) {
   const group = duplicates.get(doc.id);
-  return `<tr class="dj-row${group ? ' is-duplicate' : ''}" data-doc="${e(doc.id)}"${group ? ' data-state="duplicate"' : ''}><td data-label="Document"><strong>${e(doc.title)}</strong><small>${e(doc.latest.original_name)}${group ? ` · ${djDuplicateHint(group, [doc.id])}` : ''}</small></td>
+  return `<tr class="dj-row${group ? ' is-duplicate' : ''}" data-doc="${e(doc.id)}"${group ? ' data-state="duplicate"' : ''}><td data-label="Document"><div class="dj-doc-cell">${fileIcon(doc.latest.original_name)}<strong>${e(doc.title)}</strong><small>${e(doc.latest.original_name)}${group ? ` · ${djDuplicateHint(group, [doc.id])}` : ''}</small></div></td>
     <td data-label="Type">${group ? djStatePill('duplicate') : e(doc.doc_type)}</td><td data-label="Dernière version">V${doc.latest.number}</td><td data-label="Date">${niceDate(doc.latest.created_at)}</td>
     <td class="dj-action" data-label="Action"><span class="dj-action-group">${group ? `<button class="secondary tiny dj-dup-btn" data-dj-duplicate="${e(group.sha256)}">Examiner le doublon</button>` : `<button class="secondary tiny" data-history="${e(doc.id)}">Ouvrir</button>`}<button class="link" data-bm-passport="${e(doc.latest.id)}">Passeport numérique</button></span></td></tr>`;
 }
