@@ -40,6 +40,19 @@
   var fine = window.matchMedia('(hover: hover) and (pointer: fine)');
   var dispose = function () {};
   var clamp = function (value, low, high) { return Math.max(low, Math.min(high, value)); };
+  // Nombres en français (« 1 500 », espace fine insécable), pour les compteurs comme pour leur valeur finale.
+  var formatCount = function (value) { return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f'); };
+
+  // Fonds photo (bandeau « FRAMATEX en chiffres ») chargés à l'approche seulement, avec ou sans animation.
+  (function lazyBackgrounds() {
+    var targets = Array.prototype.slice.call(document.querySelectorAll('[data-bg-lazy]'));
+    var ready = function (el) { el.classList.add('is-bg-ready'); };
+    if (!('IntersectionObserver' in window)) { targets.forEach(ready); return; }
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) { if (entry.isIntersecting) { ready(entry.target); io.unobserve(entry.target); } });
+    }, { rootMargin: '600px 0px' });
+    targets.forEach(function (el) { io.observe(el); });
+  })();
 
   function startMotion() {
     var disposers = [], observers = [], frame = 0, last = 0, scrollDirty = true, layoutDirty = true;
@@ -233,7 +246,7 @@
       counters.forEach(function (counter) {
         if (!counter.start) counter.start = now;
         var t = clamp((now - counter.start) / 900, 0, 1);
-        writes.push(function () { counter.el.textContent = String(Math.round(counter.target * (1 - Math.pow(1 - t, 3)))); });
+        writes.push(function () { counter.el.textContent = formatCount(Math.round(counter.target * (1 - Math.pow(1 - t, 3)))); });
         if (t < 1) moving = true;
       });
       counters = counters.filter(function (counter) { return now - counter.start < 900; });
@@ -292,7 +305,7 @@
       document.querySelectorAll('.is-pending, .is-entering, .is-revealed, .is-tilting, .is-active, .is-passed, .is-motion-visible').forEach(function (el) {
         el.classList.remove('is-pending', 'is-entering', 'is-revealed', 'is-tilting', 'is-active', 'is-passed', 'is-motion-visible');
       });
-      document.querySelectorAll('[data-count]').forEach(function (el) { el.textContent = el.dataset.count; });
+      document.querySelectorAll('[data-count]').forEach(function (el) { el.textContent = formatCount(el.dataset.count); });
     };
   }
   function configure() {

@@ -77,12 +77,12 @@ def test_landing_premium_navigation_and_real_team_photo():
             for ext in ('avif', 'webp', 'jpg'):
                 assert f'/assets/landing/partenariat-{n}.{ext}' in html
                 assert client.get(f'/assets/landing/partenariat-{n}.{ext}').status_code == 200
-        # « Notre solution » : photographie officielle de l'équipe (banner-17.jpg), hébergée localement.
-        for name in ('notre-solution-equipe.avif', 'notre-solution-equipe.webp', 'notre-solution-equipe.jpg'):
-            assert f'/assets/landing/{name}' in html
-            served = client.get(f'/assets/landing/{name}')
+        # « Notre solution » : table de coupe (framatex.net), hébergée localement en trois formats.
+        for name in ('table-de-coupe-1200.avif', 'table-de-coupe-1200.webp', 'table-de-coupe-1200.jpg'):
+            assert f'/assets/landing/savoir-faire/{name}' in html
+            served = client.get(f'/assets/landing/savoir-faire/{name}')
             assert served.status_code == 200 and served.headers['content-type'].startswith('image/'), name
-        assert 'Équipe réunie autour d’une table de travail' in html
+        assert 'Tailleur préparant une pièce de costume' in html
         assert 'btn btn-primary hero-cta' in html
         css = client.get('/assets/landing/landing.css?v=landing-premium-1').text
         assert '--landing-serif' in css
@@ -100,3 +100,27 @@ def test_landing_folder_3d_scene_is_local_lazy_and_has_static_fallback():
         for path in ('/assets/landing/folder3d.js', '/assets/landing/vendor/three.module.min.js',
                      '/assets/landing/plateforme-accueil.webp', '/assets/landing/vendor/THREE-LICENSE.txt'):
             assert client.get(path).status_code == 200, path
+
+
+def test_landing_savoir_faire_figures_and_services():
+    with TestClient(app) as client:
+        html = client.get('/').text
+        # Menu « Savoir-faire » -> la section des huit familles de produits (et non la chaîne de valeur).
+        assert '<a href="#savoir-faire">Savoir-faire</a>' in html and 'id="savoir-faire"' in html
+        assert 'id="chaine-de-valeur"' in html
+        for slug in ('costumes', 'chemises', 'manteaux', 'pantalons', 'vetements-professionnels', 'gilets',
+                     'bermudas', 'maillots-de-bain'):
+            for ext in ('avif', 'webp', 'jpg'):
+                assert f'/assets/landing/savoir-faire/{slug}-400.{ext}' in html
+            assert client.get(f'/assets/landing/savoir-faire/{slug}-720.avif').status_code == 200
+        assert html.count('class="craft-card"') == 8 and html.count('loading="lazy"') >= 8
+        # Chiffres publiés par framatex.net ; aucune revendication de rang.
+        for value in ('data-count="35"', 'data-count="7"', 'data-count="27"', 'data-count="1500"'):
+            assert value in html
+        assert 'data-bg-lazy' in html and 'N°1' not in html and 'leader' not in html.lower()
+        # Six services en accordéon natif (clavier) et bandeau de gamme.
+        assert html.count('<details class="service"') == 6 and '<summary>' in html
+        assert 'Maillots de bain</span>' in html and 'marquee-range' in html
+        css = client.get('/assets/landing/landing.css?v=landing-premium-1').text
+        assert 'prefers-reduced-motion: no-preference' in css and 'background-attachment: fixed' in css
+        assert 'image-set(' in css and 'Source Serif 4' not in css   # police servie par tokens.css

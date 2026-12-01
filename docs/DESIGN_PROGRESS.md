@@ -9,7 +9,7 @@
 ## Checklist
 
 - [x] Lot 1 — charte, ressources, logos, icônes, typographie
-- [ ] Lot 2 — landing (contenu, photos, effets, responsive)
+- [x] Lot 2 — landing (contenu, photos, effets, responsive)
 - [ ] Lot 3 — espace FRAMATEX (menu, tableau de bord, dossier jaune)
 - [ ] Lot 4 — espace technicien/client, interfaces IA, notifications, messagerie, formulaires
 - [ ] Lot 5 — tests, régressions, comparaison visuelle, rapport, publication
@@ -34,6 +34,26 @@
 - **Logo ECC** : aucun fichier institutionnel disponible dans le dépôt ni fourni → **bloqué**, le partenariat
   reste nommé en texte (pas de logo reconstitué).
 
+## Lot 2 — décisions
+
+- **Ordre** : hero (inchangé) · Notre solution (photo « table de coupe ») · Dossier Jaune 3D · Choisissez votre
+  espace · bandeau de gamme · chaîne de valeur (`#chaine-de-valeur`) · **Notre savoir-faire** (`#savoir-faire`,
+  8 cartes) · **FRAMATEX en chiffres** (`#chiffres`) · **Notre équipe et nos services** (`#equipe`) ·
+  partenariat ECC · appel à l'action · pied de page. Menu : « Savoir-faire » → la grille ; ajout « Équipe ».
+- **Photos** : 11 photographies officielles framatex.net (inventaire, droits et poids :
+  `static/landing/savoir-faire/SOURCES.md`), AVIF/WebP/JPG en deux tailles, `srcset`, `loading="lazy"`,
+  dimensions explicites ; fond du bandeau chargé à l'approche (`data-bg-lazy`, `image-set()`).
+- **Chiffres** : 35 ans (titre de framatex.net), 7 ateliers, 27 collaborateurs, 1 500 produits/j (attributs
+  `data-value` des compteurs de framatex.net). Le « 1 sous-traitant » (revendication de rang) n'est **pas** repris.
+- **Effets** (comportement observé sur framatex.net, réécrit en CSS/JS natif, sans Avada ni jQuery) :
+  apparition au défilement (système `.reveal` existant), chevron des boutons (0,4 s, courbe
+  `cubic-bezier(.21,.6,.35,1)` relevée dans leur CSS), compteurs une seule fois (« 1 500 » formaté), bandeau
+  défilant, fond fixe (parallaxe) seulement ≥ 1100 px avec pointeur fin, accordéon `<details>` natif.
+  Mouvement réduit : valeurs finales, bandeau arrêté, pas de parallaxe ni de zoom.
+- **Logo** : logo officiel horizontal dans l'en-tête et le pied de page.
+- **Tests** : `tests/test_landing.py` (+1 test), ordre des sections dans `tests/test_dossier_frontend.cjs`,
+  nouvelle recette `scripts/validate_landing_savoir_faire.py` (1440/1024/768/390, mouvement réduit).
+
 ## Fichiers modifiés (cumul)
 
 `static/brand/tokens.css`, `static/app.js`, `static/styles.css`, `static/design-019.css`,
@@ -41,8 +61,13 @@
 `static/index.html`, `static/landing/index.html`, `static/client/index.html`, `static/brand/fonts/*`,
 `static/brand/icons/*`, `static/brand/logo-framatex-blanc-*`, `static/brand/favicon-32.png`,
 `static/brand/apple-touch-icon.png`, `tests/test_design_019.cjs`, `tests/test_email_frontend.cjs`,
-`tests/test_windows_local.py`, `scripts/qa_platform_review.py`.
+`tests/test_windows_local.py`, `scripts/qa_platform_review.py`, `static/landing/index.html`,
+`static/landing/landing.js`, `static/landing/savoir-faire/*`, `tests/test_landing.py`, `tests/test_dossier_frontend.cjs`,
+`scripts/validate_landing_savoir_faire.py`, `docs/design-captures/*`.
 
 ## Tests
 
-- Lot 1 : 23/23 tests JavaScript (`tests/*.cjs`), `node --check` sur `static/*.js`.
+- Lot 1 : 23/23 tests JavaScript (`tests/*.cjs`), `node --check` sur `static/*.js` ; 316/316 tests Python
+  (PostgreSQL 16 local, `FRAMATEX_DB_SCHEMA=framatex_tests`).
+- Lot 2 : `validate_landing_savoir_faire` 66/66 ; `validate_landing_motion` 31/31 ; `validate_partnership_carousel`
+  7/7 ; `validate_cinematic_3d` OK ; `tests/test_landing.py` 8/8. Captures : `docs/design-captures/landing-*.jpg`.
