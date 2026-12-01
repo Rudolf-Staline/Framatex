@@ -550,7 +550,7 @@ h1:focus { outline: none; }
 .auth-visual img:not(.auth-visual-logo) { transform-origin: 40% 50%; animation: auth-drift 18s cubic-bezier(.2, .7, .2, 1) both; }
 .auth-visual::after { background: linear-gradient(180deg, rgba(0, 44, 85, .2) 0%, rgba(0, 44, 85, .55) 50%, rgba(0, 44, 85, .92) 100%); }
 .auth-visual-logo { position: static !important; display: block; width: 132px !important; height: 50px !important; margin: 0 0 22px; object-fit: cover; box-shadow: 0 14px 30px -18px rgba(0, 0, 0, .6); }
-.auth-visual-title { font-family: "Iowan Old Style", "Baskerville", "Times New Roman", serif; font-size: clamp(30px, 3vw, 44px); font-weight: 600; line-height: 1.08; letter-spacing: -.015em; max-width: 480px; }
+.auth-visual-title { font-family: var(--fx-font-serif); font-size: clamp(30px, 3vw, 44px); font-weight: 600; line-height: 1.08; letter-spacing: -.015em; max-width: 480px; }
 .auth-visual-title em { font-style: normal; color: #8fd4f3; }
 .auth-panel h1 { font-size: clamp(28px, 2.6vw, 34px); }
 .nav-exit { color: var(--navy); font-weight: 600; }

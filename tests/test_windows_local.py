@@ -36,7 +36,7 @@ def test_web_assets_keep_browser_types_despite_windows_registry(monkeypatch):
             '/assets/brand/tokens.css': 'text/css',
             '/assets/landing/landing.css': 'text/css',
             '/assets/landing/redesign/notre-solution.webp': 'image/webp',
-            '/assets/brand/fonts/dm-sans-latin-400-normal.woff2': 'font/woff2',
+            '/assets/brand/fonts/source-serif-4-latin-wght-normal.woff2': 'font/woff2',
         }
         for path, media_type in expected.items():
             response = client.get(path)

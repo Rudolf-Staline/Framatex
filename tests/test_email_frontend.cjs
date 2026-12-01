@@ -8,6 +8,6 @@ assert(ui.includes("Pièces jointes explicitement publiées"));
 assert(ui.includes("Accepté par le serveur SMTP"));
 assert(ui.includes("data-email-tab"));
 assert(ui.includes("/api/email/config/test-connection"));
-assert(app.includes("['messaging','file','Messagerie']"));
+assert(app.includes("['messaging','mail','Messagerie']"));
 assert(html.includes('/assets/email-messaging.js'));
 console.log('email frontend: OK');

@@ -38,7 +38,7 @@
   --font-display: var(--fx-font-display);
   /* Landing only: a high-contrast editorial serif. System families avoid an
      unverified external font request and leave the shared application tokens intact. */
-  --landing-serif: "Iowan Old Style", "Baskerville", "Times New Roman", serif;
+  --landing-serif: var(--fx-font-serif);
 
   --container: 1240px;
   --gutter: 32px;

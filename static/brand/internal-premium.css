@@ -519,7 +519,7 @@ body.fx-pro :focus-visible { outline: 2px solid var(--p-cyan); outline-offset: 2
 .fx-pro .fx-auth-art .brand .brand-mark { display: block; width: 176px; height: 66px; object-fit: cover; }
 .fx-pro .fx-auth-art .login-hero { margin: auto 0; max-width: 560px; }
 .fx-pro .fx-auth-kicker { display: inline-block; margin: 0 0 22px; padding: 5px 10px; background: #fff; color: var(--p-navy); font: 600 11.5px/1 var(--fx-font); letter-spacing: .32em; text-transform: uppercase; }
-.fx-pro .fx-auth-art h1 { margin: 0; color: #fff; font-family: "Iowan Old Style", "Baskerville", "Times New Roman", serif; font-size: clamp(40px, 4.4vw, 68px); font-weight: 600; line-height: 1.02; letter-spacing: -.02em; }
+.fx-pro .fx-auth-art h1 { margin: 0; color: #fff; font-family: var(--fx-font-serif); font-size: clamp(40px, 4.4vw, 68px); font-weight: 600; line-height: 1.02; letter-spacing: -.02em; }
 .fx-pro .fx-auth-art h1 em { font-style: normal; color: #8fd4f3; }
 .fx-pro .fx-auth-art .login-hero p:last-child { margin: 22px 0 0; max-width: 46ch; color: rgba(255, 255, 255, .82); font-size: 16px; line-height: 1.65; }
 .fx-pro .fx-auth-art .login-caption { margin: 0; color: rgba(255, 255, 255, .7); font-size: 12px; font-weight: 600; letter-spacing: .24em; text-transform: uppercase; }
