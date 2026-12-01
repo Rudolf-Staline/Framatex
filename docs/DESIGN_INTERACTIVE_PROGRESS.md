@@ -45,3 +45,5 @@ DATABASE_URL=postgresql+psycopg://…/base_dediee PYTHONPATH=. FRAMATEX_DB_SCHEM
 for f in tests/*.cjs; do node "$f"; done
 FRAMATEX_RECETTE_DATABASE_URL=postgresql+psycopg://…/framatex python scripts/validate_landing_motion.py
 ```
+
+- [x] 5. Effets « l'image rétrécit » au défilement : hero en carte (ordinateur), images des sections (zoom arrière dans leur cadre)

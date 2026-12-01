@@ -93,6 +93,16 @@ Les maquettes 01 et 02 ont servi de références de composition. Elles ne sont p
   le partenariat sont conservés.
 - `prefers-reduced-motion` neutralise toutes ces animations.
 
+### Effets « l'image rétrécit » au défilement (ajout après revue)
+
+- **Hero (ordinateur)** : en descendant, la photo se réduit jusqu'à 83 % de sa taille et devient une carte
+  arrondie (rayon jusqu'à 30 px, ombre), pendant que la courbe s'efface. Elle reprend sa taille en remontant.
+- **Sections** : les images entrent agrandies dans leur cadre (126 à 132 %) et rétrécissent jusqu'à leur taille
+  normale en montant dans l'écran. Concernés : photo de « Notre solution », photo de l'équipe (dont le cadre
+  passe aussi de 92 à 100 % avec des coins arrondis), cartes savoir-faire et cartes des deux espaces.
+- **Mise en œuvre** : progression calculée dans la boucle d'animation existante (`--hero-progress`, `--zoom`),
+  sans bibliothèque. Sans JavaScript ou en mouvement réduit, les images restent à leur taille normale.
+
 ## 3. Photos, logos et droits
 
 | Usage | Fichier | Source | Droits |
@@ -144,7 +154,7 @@ d'email et aucun appel externe.
 |---|---|
 | `pytest tests` | **321 passed** |
 | `tests/*.cjs` (23) et `node --check static/*.js` | OK |
-| `validate_landing_interactive` (nouvelle, détail ci-dessous) | **19/19** |
+| `validate_landing_interactive` (nouvelle, détail ci-dessous) | **21/21** |
 | `validate_landing_motion` (adaptée au design validé) | 31/31 |
 | `validate_landing_savoir_faire` · `validate_partnership_carousel` · `validate_cinematic_3d` (dossier 3D et tissu) | 66/66 · 7/7 · OK |
 
@@ -156,6 +166,7 @@ d'email et aucun appel externe.
 - le focus clavier ;
 - le menu mobile, ouvert au toucher et fermé par Échap ;
 - l'absence de débordement horizontal ;
+- le rétrécissement de la photo du hero au défilement, et son absence en mouvement réduit ;
 - le mouvement réduit et le fonctionnement sans JavaScript.
 
 `validate_landing_motion` a été adaptée : aucune inclinaison, parallaxe sur ordinateur seulement, cartes

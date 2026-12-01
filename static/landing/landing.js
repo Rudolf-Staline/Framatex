@@ -97,6 +97,8 @@
     var cardStates = Array.from(document.querySelectorAll('[data-tilt]')).map(function (el) {
       return { el: el, x: 0, y: 0, tx: 0, ty: 0, hover: 0, target: 0, bounds: null };
     });
+    // Effet « l'image rétrécit » lié au défilement : --zoom passe de 0 (entrée par le bas) à 1 (bien en vue).
+    var zoomers = Array.from(document.querySelectorAll('[data-zoom]'));
     var photos = Array.from(document.querySelectorAll('[data-depth]')).map(function (el) {
       return { el: el, amplitude: 0, scale: 1.12, shift: 0 };
     });
@@ -225,8 +227,18 @@
         var vh = window.innerHeight;
         if (hero && visible.has(hero)) {
           var scrollValue = clamp(window.scrollY / hero.offsetHeight, 0, 1) * (window.innerWidth <= 640 ? 14 : 42);
-          writes.push(function () { set(hero, '--hero-scroll', scrollValue.toFixed(2) + 'px'); });
+          var heroProgress = clamp(window.scrollY / (hero.offsetHeight * .85), 0, 1);
+          writes.push(function () {
+            set(hero, '--hero-scroll', scrollValue.toFixed(2) + 'px');
+            set(hero, '--hero-progress', heroProgress.toFixed(4));
+          });
         }
+        zoomers.forEach(function (el) {
+          if (!visible.has(el)) return;
+          var box = el.getBoundingClientRect();
+          var progress = clamp((vh - box.top) / (vh * .85), 0, 1);
+          writes.push(function () { set(el, '--zoom', progress.toFixed(4)); });
+        });
         photos.forEach(function (item) {
           if (!visible.has(item.el)) return;
           var rect = item.el.getBoundingClientRect();
@@ -297,7 +309,7 @@
         });
         scroll();
       }, { rootMargin: '60px 0px' });
-      [hero, chain].concat(photos.map(function (x) { return x.el; }), cardStates.map(function (x) { return x.el; }))
+      [hero, chain].concat(photos.map(function (x) { return x.el; }), cardStates.map(function (x) { return x.el; }), zoomers)
         .filter(Boolean).forEach(function (el) { view.observe(el); });
       observers.push(view);
       var reveal = new IntersectionObserver(function (entries) {
@@ -321,7 +333,7 @@
       stages.forEach(function (stage) { if (chain.getBoundingClientRect().top >= window.innerHeight) stage.classList.add('is-pending'); });
       observers.push(reveal);
     } else {
-      [hero, chain].concat(photos.map(function (x) { return x.el; })).filter(Boolean).forEach(function (el) { visible.add(el); });
+      [hero, chain].concat(photos.map(function (x) { return x.el; }), zoomers).filter(Boolean).forEach(function (el) { visible.add(el); });
     }
     listen(document, 'transitionend', function (evt) { if (evt.propertyName === 'transform') evt.target.classList.remove('is-entering'); });
     listen(window, 'scroll', scroll, { passive: true }); listen(window, 'resize', resize, { passive: true });
