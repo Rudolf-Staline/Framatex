@@ -5,7 +5,7 @@
 Vrais clics et vrai défilement, à 1440 et 390 px :
 - en-tête : barre supérieure repliée au défilement, hauteur réduite, section active soulignée en
   descendant puis en remontant ;
-- clics réels sur les accès « Espace Client » / « Espace FRAMATEX » (en-tête, raccourcis, cartes) :
+- clics réels sur les accès « Espace Client » / « Espace FRAMATEX » (en-tête et cartes) :
   chaque page de connexion s'ouvre, puis retour ;
 - clavier : les accès sont atteignables à la tabulation et la carte réagit au focus ;
 - mobile : menu ouvert/fermé (Échap), accès présents dans le menu, aucun débordement ;
@@ -77,7 +77,6 @@ def run_desktop(browser, base, out, checks, video):
 
     # Clics réels sur chaque accès.
     targets = [('en-tête Client', '.nav-access a[href="/espace-client"]'), ('en-tête FRAMATEX', '.nav-access a[href="/espace-framatex"]'),
-               ('raccourci Client', '.quick-card[href="/espace-client"]'), ('raccourci FRAMATEX', '.quick-card[href="/espace-framatex"]'),
                ('carte Client', '.portal-client .portal-cta'), ('carte FRAMATEX', '.portal-internal .portal-cta')]
     for label, selector in targets:
         page.goto(base + '/', wait_until='networkidle'); page.wait_for_timeout(400)
@@ -137,14 +136,14 @@ def run_reduced_and_nojs(browser, base, out, checks):
     context = browser.new_context(viewport={'width': 1440, 'height': 900}, reduced_motion='reduce')
     page = context.new_page(); page.goto(base + '/', wait_until='networkidle'); page.wait_for_timeout(300)
     names = page.locator('.hero-line > span').evaluate_all('els=>els.map(e=>getComputedStyle(e).animationName)')
-    hidden = page.evaluate("[...document.querySelectorAll('.reveal, .portal, .quick-card, .hero-title')].filter(e=>getComputedStyle(e).opacity!=='1').length")
+    hidden = page.evaluate("[...document.querySelectorAll('.reveal, .portal, .hero-title')].filter(e=>getComputedStyle(e).opacity!=='1').length")
     checks.append(('1440 réduit', 'mouvement réduit : titres sans animation, rien de masqué', all(n == 'none' for n in names) and hidden == 0, {'animations': names, 'masqués': hidden}))
     context.close()
     context = browser.new_context(viewport={'width': 1440, 'height': 900}, java_script_enabled=False)
     page = context.new_page(); page.goto(base + '/', wait_until='load'); page.wait_for_timeout(300)
-    visible = page.evaluate("""() => ['.hero-title', '.hero-lead', '.quick-card', '.portal', '.craft-card', '.service']
+    visible = page.evaluate("""() => ['.hero-title', '.hero-lead', '.portal', '.craft-card', '.service']
         .every(s => [...document.querySelectorAll(s)].every(e => getComputedStyle(e).opacity === '1' && getComputedStyle(e).visibility === 'visible'))""")
-    links = page.locator('a[href="/espace-client"]').count() >= 3 and page.locator('a[href="/espace-framatex"]').count() >= 3
+    links = page.locator('a[href="/espace-client"]').count() >= 2 and page.locator('a[href="/espace-framatex"]').count() >= 2
     page.screenshot(path=str(out / 'sans-js-1440.png'))
     checks.append(('1440 sans JS', 'sans JavaScript : contenu et accès visibles', visible and links, {'visible': visible, 'liens': links}))
     context.close()

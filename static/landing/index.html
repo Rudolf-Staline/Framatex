@@ -7,7 +7,7 @@
   <title>FRAMATEX · Portail documentaire</title>
   <meta name="description" content="Portail documentaire FRAMATEX : échanges documentaires avec nos clients et gestion structurée du dossier jaune." />
   <script src="/assets/landing/landing-redirect.js"></script>
-  <link rel="preload" as="image" href="/assets/landing/hero-textile-woman.avif" type="image/avif" fetchpriority="high" />
+  <link rel="preload" as="image" href="/assets/landing/hero-costume-1600.avif" imagesrcset="/assets/landing/hero-costume-960.avif 960w, /assets/landing/hero-costume-1600.avif 1600w" imagesizes="(max-width: 760px) 100vw, 60vw" type="image/avif" fetchpriority="high" />
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/brand/favicon-32.png" />
   <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png" />
   <link rel="stylesheet" href="/assets/brand/tokens.css" />
@@ -24,14 +24,21 @@
   <header class="site-header" data-header>
     <div class="topbar">
       <div class="container topbar-inner">
-        <p class="topbar-item"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-map-pin"/></svg><span>Villeneuve-d’Ascq · Casablanca</span></p>
-        <a class="topbar-item" href="mailto:contact@framatex.net"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-envelope-simple"/></svg><span>contact@framatex.net</span></a>
+        <ul class="topbar-group" aria-label="Implantations">
+          <li class="topbar-item"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-map-pin"/></svg><span>Villeneuve-d’Ascq</span><small>France</small></li>
+          <li class="topbar-item"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-map-pin"/></svg><span>Casablanca</span><small>Maroc</small></li>
+        </ul>
+        <ul class="topbar-group" aria-label="Contact">
+          <li><a class="topbar-item" href="tel:+33681751350"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-phone"/></svg><span>+33 6 81 75 13 50</span></a></li>
+          <li><a class="topbar-item" href="mailto:contact@framatex.net"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-envelope-simple"/></svg><span>contact@framatex.net</span></a></li>
+        </ul>
       </div>
     </div>
     <div class="mainbar">
       <div class="container header-inner">
         <a class="brand" href="/" aria-label="FRAMATEX — Accueil" data-media>
           <img class="brand-logo" src="/assets/brand/logo-framatex-plaque-240.webp" srcset="/assets/brand/logo-framatex-plaque-240.webp 1x, /assets/brand/logo-framatex-plaque-480.webp 2x" alt="FRAMATEX" width="240" height="95" data-fallback />
+          <span class="brand-tag" aria-hidden="true"><strong>Portail</strong><span>documentaire</span></span>
           <span class="asset-placeholder brand-placeholder" aria-hidden="true">Logo FRAMATEX</span>
         </a>
         <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" data-nav-toggle>
@@ -40,14 +47,14 @@
         </button>
         <nav class="site-nav" id="site-nav" aria-label="Navigation principale">
           <ul data-scrollspy>
-            <li><a href="#solution">Notre solution</a></li>
-            <li><a href="#savoir-faire">Savoir-faire</a></li>
-            <li><a href="#equipe">Équipe</a></li>
-            <li><a href="#partenariat">Partenariat</a></li>
+            <li><a href="#solution"><svg class="ph-ico nav-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-folder-open"/></svg><span>Notre solution</span></a></li>
+            <li><a href="#savoir-faire"><svg class="ph-ico nav-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-scissors"/></svg><span>Savoir-faire</span></a></li>
+            <li><a href="#equipe"><svg class="ph-ico nav-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-users-three"/></svg><span>Équipe</span></a></li>
+            <li><a href="#partenariat"><svg class="ph-ico nav-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-handshake"/></svg><span>Partenariat</span></a></li>
           </ul>
           <div class="nav-access">
-            <a class="access-btn access-btn-outline" href="/espace-client"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-user"/></svg><span>Espace Client</span></a>
-            <a class="access-btn access-btn-solid" href="/espace-framatex"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-building-office"/></svg><span>Espace FRAMATEX</span></a>
+            <a class="access-btn access-btn-outline" href="/espace-client"><span class="access-ico"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-briefcase"/></svg></span><span>Espace Client</span></a>
+            <a class="access-btn access-btn-solid" href="/espace-framatex"><span class="access-ico"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-lock-simple"/></svg></span><span>Espace FRAMATEX</span></a>
           </div>
         </nav>
       </div>
@@ -60,9 +67,9 @@
       <div class="hero-photo" data-media>
         <div class="hero-photo-inner">
           <picture>
-            <source srcset="/assets/landing/hero-textile-woman.avif" type="image/avif" />
-            <source srcset="/assets/landing/hero-textile-woman.webp" type="image/webp" />
-            <img src="/assets/landing/hero-textile-woman.jpg" alt="Femme dans un atelier textile, bras croisés, devant des rouleaux de tissu" width="1440" height="810" fetchpriority="high" decoding="async" data-fallback />
+            <source srcset="/assets/landing/hero-costume-960.avif 960w, /assets/landing/hero-costume-1600.avif 1600w" sizes="(max-width: 760px) 100vw, 60vw" type="image/avif" />
+            <source srcset="/assets/landing/hero-costume-960.webp 960w, /assets/landing/hero-costume-1600.webp 1600w" sizes="(max-width: 760px) 100vw, 60vw" type="image/webp" />
+            <img src="/assets/landing/hero-costume-1600.jpg" srcset="/assets/landing/hero-costume-960.jpg 960w, /assets/landing/hero-costume-1600.jpg 1600w" sizes="(max-width: 760px) 100vw, 60vw" alt="Costume beige sur mesure, chemise rayée et cravate prune, devant un bardage en bois" width="1600" height="900" fetchpriority="high" decoding="async" data-fallback />
           </picture>
         </div>
       </div>
@@ -79,29 +86,10 @@
           </h1>
           <span class="hero-rule" aria-hidden="true"></span>
           <p class="hero-lead">Le portail de suivi des commandes et des échanges documentaires de FRAMATEX.</p>
-          <div class="hero-actions">
-            <a class="btn hero-cta" href="#espaces">Accéder au portail <span class="arrow" aria-hidden="true">→</span></a>
-            <a class="btn hero-ghost" href="#solution">Découvrir la solution</a>
-          </div>
         </div>
       </div>
     </section>
 
-    <!-- Raccourcis vers les deux espaces (la présentation complète suit plus bas) -->
-    <nav class="quick-access" aria-label="Accès rapides aux espaces">
-      <div class="container quick-access-grid">
-        <a class="quick-card" href="/espace-client">
-          <span class="quick-ico"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-briefcase"/></svg></span>
-          <span class="quick-text"><strong>Espace Client</strong><span>Suivez vos demandes et échangez vos documents avec nos équipes.</span></span>
-          <span class="quick-go"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-arrow-right"/></svg></span>
-        </a>
-        <a class="quick-card" href="/espace-framatex">
-          <span class="quick-ico"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-building-office"/></svg></span>
-          <span class="quick-text"><strong>Espace FRAMATEX</strong><span>Pilotez les commandes et gérez le dossier jaune.</span></span>
-          <span class="quick-go"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-arrow-right"/></svg></span>
-        </a>
-      </div>
-    </nav>
 
     <!-- 2. Notre solution -->
     <section class="section solution" id="solution" aria-labelledby="solution-title">

@@ -11,7 +11,9 @@
 
 - [x] 1. En-tête et hero
 - [x] 2. Cartes des deux espaces et transitions entre sections
-- [ ] 3. Recette, corrections, rapport `docs/FINAL_LANDING_INTERACTIVE_REPORT.md`
+- [x] 3. Recette, corrections, rapport `docs/FINAL_LANDING_INTERACTIVE_REPORT.md`
+- [x] 4. Ajustements après revue : boutons et raccourcis du hero retirés, photo costume (framatex.net) à la place du
+  portrait, en-tête enrichi (icônes, mention « Portail documentaire », téléphone, pastilles d'accès)
 
 ## Décisions
 
