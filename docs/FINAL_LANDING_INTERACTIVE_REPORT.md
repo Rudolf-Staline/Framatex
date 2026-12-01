@@ -219,4 +219,5 @@ section des espaces, page complète).
 
 ## 8. Version
 
-SHA_FINAL
+Contenu validé au commit `7b6fbe64210fa9299d27d85af22c0c5bd7b7d0a9` ; le commit suivant n'ajoute que cette section. SHA de tête :
+`git ls-remote origin design/final-landing-interactive`.
