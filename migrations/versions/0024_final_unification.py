@@ -5,6 +5,7 @@ therefore deliberately defensive: it creates every missing metadata table and
 the proactive recognition indexes, without dropping or rewriting existing rows.
 """
 from alembic import op
+import sqlalchemy as sa
 
 revision = "0024"
 down_revision = "0022_preventive_alerts"
@@ -18,11 +19,25 @@ def upgrade():
     bind = op.get_bind()
     Base.metadata.create_all(bind=bind, checkfirst=True)
     prefix = f'"{PG_SCHEMA}".' if PG_SCHEMA else ''
-    op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
+    schema = bind.execute(sa.text(
+        "SELECT n.nspname FROM pg_extension e "
+        "JOIN pg_namespace n ON n.oid = e.extnamespace "
+        "WHERE e.extname = 'pg_trgm'"
+    )).scalar()
+    if not schema:
+        bind.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public")
+        schema = bind.execute(sa.text(
+            "SELECT n.nspname FROM pg_extension e "
+            "JOIN pg_namespace n ON n.oid = e.extnamespace "
+            "WHERE e.extname = 'pg_trgm'"
+        )).scalar()
+    if not schema:
+        raise RuntimeError("Extension PostgreSQL 'pg_trgm' introuvable après installation")
+    quote = bind.dialect.identifier_preparer.quote
     op.execute("CREATE INDEX IF NOT EXISTS ix_business_partners_name_trgm "
-               f"ON {prefix}business_partners USING gin (normalized_name gin_trgm_ops)")
+               f"ON {prefix}business_partners USING gin (normalized_name {quote(schema)}.gin_trgm_ops)")
     op.execute("CREATE INDEX IF NOT EXISTS ix_business_partner_aliases_name_trgm "
-               f"ON {prefix}business_partner_aliases USING gin (normalized_name gin_trgm_ops)")
+               f"ON {prefix}business_partner_aliases USING gin (normalized_name {quote(schema)}.gin_trgm_ops)")
     op.execute("CREATE INDEX IF NOT EXISTS ix_business_partners_reference_lower "
                f"ON {prefix}business_partners (lower(business_reference))")
     op.execute(f"INSERT INTO {prefix}document_index_jobs (version_id) "
