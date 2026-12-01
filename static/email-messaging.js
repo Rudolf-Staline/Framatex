@@ -16,7 +16,7 @@ function emailTabs(){return `<nav class="email-tabs" aria-label="Rubriques de me
 function emailShell(content){state.view='messaging';mount(`<div class="page-heading"><div><div class="page-kicker">${icon('file')} COMMUNICATIONS</div><h1 class="page-title">Messagerie<span class="brand-accent">.</span></h1><p class="page-lead">Brouillons, file transactionnelle et suivi SMTP. « Accepté » ne signifie ni livré ni lu.</p></div></div>${emailTabs()}<div id="email-workspace">${content}</div>`,'Messagerie');
  app.querySelectorAll('[data-email-tab]').forEach(b=>b.onclick=()=>emailMessaging(b.dataset.emailTab));}
 function emailSplit(value){return value.split(/[;,\s]+/).map(x=>x.trim()).filter(Boolean)}
-function emailStatusText(status,provider){return status==='accepted_smtp'&&provider==='gmail_api'?'Accepté par Gmail API':emailStatusLabel[status]||status}
+function emailStatusText(status,provider){return status==='accepted_smtp'&&provider==='gmail_api'?'Accepté par Gmail API':status==='accepted_smtp'?'Accepté par le serveur SMTP':emailStatusLabel[status]||status}
 function emailPill(status,provider){return `<span class="tag ${['accepted_smtp','simulation'].includes(status)?'green':['permanent_failure','uncertain','suspended'].includes(status)?'orange':''}">${e(emailStatusText(status,provider))}</span>`}
 
 async function emailMessaging(tab='compose',seed=null){
