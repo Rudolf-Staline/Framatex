@@ -195,4 +195,6 @@ Recommandation : A1 + B1 + C1.
 
 ## 8. Version
 
-SHA_FINAL
+Contenu validé au commit `d5ee235e552a96fe991ce1f961f80bff43c07c3c`. Le commit suivant n'ajoute que cette section. Le SHA de tête
+se vérifie avec `git ls-remote origin feat/landing-savoir-faire`, et son run GitHub Actions est listé
+dans la page Actions de la branche.
