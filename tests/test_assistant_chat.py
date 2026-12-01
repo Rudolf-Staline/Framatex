@@ -11,6 +11,7 @@ from app.access_models import CollaboratorProfile, LaunchAssignment
 from app.client_models import ClientAccount
 from app.core import SessionLocal, hash_password
 from app.document_search import index_document_version, search_visible_versions
+from app.email_models import OutgoingEmail
 from app.internal_models import BusinessPartner, ExperienceNote
 from app.main import app
 from app.models import Folder, Role, User
@@ -324,6 +325,20 @@ def test_separate_guide_and_business_chat(demo, monkeypatch):
         assert "Guide local" not in result["answer"]
 
 
+def test_free_form_navigation_uses_only_verified_destination(demo, monkeypatch):
+    monkeypatch.setattr(assistant_gemini, "enabled", lambda: True)
+    monkeypatch.setattr(assistant_gemini, "navigate", lambda question: assistant_gemini.NavigationIntent(
+        area="documents", folder="rose", explanation="Recherche d'une pièce"))
+    with TestClient(app) as client:
+        login(client, "admin")
+        response = client.post("/api/assistant/guide", headers=HEADERS,
+                               json={"question": "Je ne sais plus où retrouver le justificatif logistique"})
+        assert response.status_code == 200
+        assert response.json()["destination"] == "launches"
+        assert response.json()["folder"] == "rose"
+        assert "Gemini" in response.json()["source"]
+
+
 def test_followup_filters_previous_order_list(demo, monkeypatch):
     monkeypatch.setattr(assistant_gemini, "enabled", lambda: False)
     with TestClient(app) as client:
@@ -435,6 +450,26 @@ def test_document_chat_indexes_published_versions_and_respects_permissions(demo,
             visible_folder = db.scalar(select(Folder.id).where(Folder.launch_id == demo["B"], Folder.slug == "rose"))
             results = search_visible_versions(db, [visible_folder], ["packaging"], semantic=("test", [0.6, 0.8]))
             assert [(row["version_id"], row["excerpt"]) for row in results] == [(latest, "Emballage et conditionnement")]
+
+
+def test_email_history_is_admin_only_and_states_smtp_limit(demo, monkeypatch):
+    monkeypatch.setattr(assistant_gemini, "enabled", lambda: False)
+    subject = "Confirmation fictive Assist"
+    with SessionLocal() as db:
+        db.add(OutgoingEmail(idempotency_key="assistant-email-history", status="accepted_smtp",
+            origin="automation", mode="simulation", from_address="noreply@example.test",
+            to_json='["client@example.test"]', subject=subject, text_body="Corps fictif",
+            html_body="<p>Corps fictif</p>", launch_id=demo["B"]))
+        db.commit()
+    with TestClient(app) as admin, TestClient(app) as reader:
+        login(admin, "admin")
+        result = ask(admin, "Quels emails ont été envoyés pour cette commande ?", demo["B"]).json()
+        assert subject in result["answer"]
+        assert "réception non prouvée" in result["answer"]
+        assert result["citations"][0]["destination"] == "messaging"
+        login(reader, "reader")
+        restricted = ask(reader, "Quels emails ont été envoyés pour cette commande ?", demo["B"]).json()
+        assert subject not in restricted["answer"] and not restricted["citations"]
 
 
 @pytest.mark.parametrize("failure", ["network", "quota", "invalid_plan", "list_instead_of_count"])

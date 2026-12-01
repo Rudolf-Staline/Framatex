@@ -33,7 +33,7 @@ INSPECT = """() => {
   };
   const hero=document.querySelector('[data-hero]'), chain=document.querySelector('[data-steps]');
   return {hero:{perspective:getComputedStyle(hero).perspective,x:+hero.style.getPropertyValue('--hero-x'),
-      y:+hero.style.getPropertyValue('--hero-y'),photo:mat('.hero-media img'),text:mat('.hero-copy'),background:mat('.hero-weave')},
+      y:+hero.style.getPropertyValue('--hero-y'),photo:mat('.hero-photo-inner'),text:mat('.hero-copy'),title:mat('.hero-title')},
     chain:{progress:+chain.style.getPropertyValue('--chain-progress'),
       offset:document.querySelector('.motion-thread')?.style.strokeDashoffset,
       cursor:document.querySelector('.motion-cursor')?.getAttribute('transform'),
@@ -141,65 +141,54 @@ def run_browser(base, output, report):
                 check(f'{width}: actual branch assets, cache keys/no-store, links and initialization', loaded)
 
                 def hero_motion():
+                    # Option validée : aucun texte incliné, parallaxe de la photo au défilement (ordinateur).
                     rect = page.locator('[data-hero]').bounding_box()
-                    for label, x, y in (('left', .08, .45), ('right', .92, .45), ('up', .5, .12), ('down', .5, .86)):
+                    for label, x, y in (('left', .08, .45), ('right', .92, .45)):
                         page.mouse.move(rect['x'] + rect['width'] * x, min(rect['y'] + rect['height'] * y, 860))
-                        page.wait_for_timeout(800)
+                        page.wait_for_timeout(500)
                         value = page.evaluate(INSPECT)['hero']; evidence['hero'].append({'point': label, **value})
-                        if width == 1440: capture('hero-' + label)
-                    left, right = evidence['hero'][:2]
+                        assert abs(value['x']) < .001 and abs(value['y']) < .001, 'hero must not tilt with the pointer'
+                        assert value['text']['rx'] == 0 and value['text']['ry'] == 0 and value['title']['ry'] == 0, value
+                    if width == 1440: capture('hero-top')
+                    top = page.evaluate(INSPECT)['hero']['photo']
+                    page.evaluate("window.scrollTo({top:320,behavior:'instant'})"); page.wait_for_timeout(700)
+                    down = page.evaluate(INSPECT)['hero']['photo']
+                    evidence['hero'].append({'point': 'scroll-320', 'photo_top': top, 'photo_scrolled': down})
                     if width >= 1024:
-                        assert left['perspective'] == '1200px'
-                        assert abs(right['photo']['tx'] - left['photo']['tx']) > (38 if width == 1440 else 28)
-                        assert abs(right['photo']['ry'] - left['photo']['ry']) > .1
-                        assert abs(right['photo']['tx'] - left['photo']['tx']) > abs(right['text']['tx'] - left['text']['tx']) * 3
-                        assert left['background']['tx'] * left['photo']['tx'] < 0
+                        assert down['ty'] - top['ty'] > 6, ('photo parallax expected on desktop', top, down)
                     else:
-                        assert all(abs(item['x']) < .001 and abs(item['y']) < .001 for item in evidence['hero']), 'touch must not tilt'
-                    if width >= 1024:
-                        cdp = context.new_cdp_session(page); cdp.send('Performance.enable')
-                        before = {m['name']: m['value'] for m in cdp.send('Performance.getMetrics')['metrics']}
-                        start = page.evaluate('window.__motionFrames.length')
-                        for index in range(45):
-                            page.mouse.move(rect['x'] + rect['width'] * (.1 + .8 * index / 44), rect['y'] + rect['height'] * .4)
-                            page.wait_for_timeout(16)
-                        after = {m['name']: m['value'] for m in cdp.send('Performance.getMetrics')['metrics']}
-                        times = page.evaluate('start=>window.__motionFrames.slice(start).map(x=>x.ms)', start)
-                        ordered = sorted(times)
-                        p95 = ordered[int(len(ordered) * .95)] if ordered else 999
-                        evidence['pointer_performance'] = {'frames': len(times), 'raf_p95_ms': p95,
-                            'layouts': after['LayoutCount'] - before['LayoutCount']}
-                        assert p95 < 16 and evidence['pointer_performance']['layouts'] <= 2
-                    page.mouse.move(16, 20); page.wait_for_timeout(1000)
-                    neutral = page.evaluate(INSPECT)['hero']
-                    assert abs(neutral['x']) < .001 and abs(neutral['y']) < .001
-                    capture('hero-neutral')
-                check(f'{width}: hero four directions, true 3D layers, distinct amplitudes and return', hero_motion)
+                        assert abs(down['ty'] - top['ty']) < .5, ('no parallax on touch / mobile', top, down)
+                    lines = page.locator('.hero-line > span').evaluate_all('els=>els.map(e=>getComputedStyle(e).transform)')
+                    assert all(t in ('none', 'matrix(1, 0, 0, 1, 0, 0)') for t in lines), lines
+                    page.evaluate("window.scrollTo({top:0,behavior:'instant'})"); page.wait_for_timeout(400)
+                check(f'{width}: hero without tilt, settled title lines, photo parallax on desktop only', hero_motion)
 
                 def cards():
+                    # Deux cartes d'espace : survol = image zoomée, carte levée de 4 px ; texte et bouton immobiles.
                     for index in range(2):
-                        card = page.locator('[data-tilt]').nth(index)
-                        card.scroll_into_view_if_needed(); page.wait_for_timeout(1200)
-                        rect = card.bounding_box(); samples = []
-                        for label, x, y in (('left', .12, .25), ('right', .88, .75)):
-                            page.mouse.move(rect['x'] + rect['width'] * x, max(100, min(rect['y'] + rect['height'] * y, 800)))
-                            page.wait_for_timeout(800)
-                            samples.append(card.evaluate("el=>({rx:parseFloat(el.style.getPropertyValue('--card-rx')),ry:parseFloat(el.style.getPropertyValue('--card-ry')),lift:parseFloat(el.style.getPropertyValue('--card-lift')),scale:parseFloat(el.style.getPropertyValue('--card-scale')),imageX:parseFloat(el.style.getPropertyValue('--image-x')),matrix:getComputedStyle(el).transform,photo:getComputedStyle(el.querySelector('img')).transform,shadow:getComputedStyle(el).boxShadow,glow:getComputedStyle(el,'::after').opacity})"))
-                            if width == 1440: capture(f'card-{index+1}-{label}')
-                        evidence['cards'].append(samples)
+                        card = page.locator('.portal').nth(index)
+                        card.scroll_into_view_if_needed(); page.wait_for_timeout(1400)
+                        probe = "el=>({card:getComputedStyle(el).transform,img:getComputedStyle(el.querySelector('.portal-media img')).transform,title:getComputedStyle(el.querySelector('h3')).transform,btn:(()=>{const a=el.getBoundingClientRect(),b=el.querySelector('.portal-cta').getBoundingClientRect();return [Math.round(b.left-a.left),Math.round(b.top-a.top),Math.round(b.width)]})(),visible:getComputedStyle(el.querySelector('.portal-cta')).visibility})"
+                        page.mouse.move(5, 5); page.wait_for_timeout(700)
+                        before = card.evaluate(probe)
                         if width >= 1024:
-                            assert abs(samples[0]['ry'] - samples[1]['ry']) > (10 if width == 1440 else 7)
-                            assert abs(samples[0]['imageX'] - samples[1]['imageX']) > 14
-                            assert samples[1]['lift'] < -11 and samples[1]['scale'] > 1.017
-                            assert 'matrix3d' in samples[1]['matrix'] and float(samples[1]['glow']) > .9
-                        else:
-                            assert all(abs(sample['rx']) < .001 and abs(sample['ry']) < .001 for sample in samples)
-                        page.mouse.move(10, 25); page.wait_for_timeout(1100)
-                        assert card.evaluate("el=>!el.classList.contains('is-tilting')")
-                check(f'{width}: both space cards, immediate lift, independent photo/glow and smooth reset', cards)
+                            card.hover(position={'x': 40, 'y': 40}); page.wait_for_timeout(1300)
+                        after = card.evaluate(probe)
+                        evidence['cards'].append({'before': before, 'after': after})
+                        if width == 1440: capture(f'portal-{index + 1}-hover')
+                        assert before['visible'] == after['visible'] == 'visible'
+                        assert before['btn'] == after['btn'], ('button must not move inside the card', before, after)
+                        assert after['title'] == 'none', 'title text stays flat'
+                        if width >= 1024:
+                            scale = float(after['img'].split('(')[1].split(',')[0])
+                            assert scale > 1.05 and 'matrix(' in after['card'] and 'matrix3d' not in after['card'], after
+                        page.mouse.move(5, 5); page.wait_for_timeout(900)
+                    assert page.locator('[data-tilt]').count() == 0
+                check(f'{width}: both space cards, hover zoom/lift, flat text and steady buttons', cards)
 
                 def photos():
-                    for index in range(4):
+                    count = page.locator('[data-depth]').count(); assert count >= 2, count
+                    for index in range(min(count, 4)):
                         element = page.locator('[data-depth]').nth(index)
                         # Locator.evaluate avoids CSS nth-child assumptions in nested picture markup.
                         shifts = []
@@ -211,7 +200,7 @@ def run_browser(base, output, report):
                         assert all(sample['overflow'] == 'hidden' and 1.08 <= sample['scale'] <= 1.34 for sample in shifts)
                         evidence['photos'].append(shifts)
                     capture('photo-parallax')
-                check(f'{width}: four photos move inside clipped frames, measurable scroll travel', photos)
+                check(f'{width}: depth photos move inside clipped frames, measurable scroll travel', photos)
 
                 def chain():
                     # Fresh first visit: earlier photo tests deliberately scroll
@@ -272,17 +261,18 @@ def run_browser(base, output, report):
                 page.mouse.move(1360, 650); page.wait_for_timeout(300)
                 assert page.locator('.motion-route').count() == 0
                 assert page.locator('.is-pending').count() == 0
-                for selector in ('.hero-copy', '.hero-media img', '[data-depth] img'):
+                for selector in ('.hero-copy', '.hero-photo-inner', '[data-depth] img'):
                     assert page.locator(selector).first.evaluate('el=>getComputedStyle(el).transform') == 'none'
                 assert page.locator('.reveal').evaluate_all('items=>items.every(el=>getComputedStyle(el).opacity==="1")')
                 page.emulate_media(reduced_motion='no-preference')
                 expect(page.locator('body')).to_have_class('lp motion-enabled is-ready')
                 assert page.locator('.motion-route').count() == 1
-                page.mouse.move(1380, 400); page.wait_for_timeout(700)
-                assert abs(page.locator('[data-hero]').evaluate("el=>+el.style.getPropertyValue('--hero-x')")) > .7
+                page.evaluate("window.scrollTo({top:320,behavior:'instant'})"); page.wait_for_timeout(700)
+                assert page.locator('.hero-photo-inner').evaluate('el=>getComputedStyle(el).transform') != 'none'
+                page.evaluate("window.scrollTo({top:0,behavior:'instant'})"); page.wait_for_timeout(300)
                 page.emulate_media(reduced_motion='reduce'); page.wait_for_timeout(200)
                 assert page.locator('.motion-route').count() == 0
-                assert page.locator('.hero-media img').evaluate('el=>getComputedStyle(el).transform') == 'none'
+                assert page.locator('.hero-photo-inner').evaluate('el=>getComputedStyle(el).transform') == 'none'
                 context.close()
             check('Reduced-motion initial and live preference changes, no hidden content or leftover loop', reduced_motion)
         finally:

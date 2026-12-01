@@ -38,12 +38,8 @@ function environment({width=1440, reduced=false, fine=true}={}) {
   return {win,hero,card,photo,body,media,queue,flush,visible};
 }
 const env=environment();env.visible();
-env.hero.listeners.get('pointerenter')({clientX:1296,clientY:160,pointerType:'mouse'});
-env.hero.listeners.get('pointermove')({clientX:1440,clientY:80,pointerType:'mouse'});
-assert.equal(env.queue.size,1,'one RAF for all mouse events');
-env.flush();
-assert.equal(Number(env.hero.values.get('--hero-x')),1);
-assert.equal(Number(env.hero.values.get('--hero-y')),-1);
+// Hero : aucune inclinaison au pointeur (texte jamais incliné) ; seule la parallaxe au défilement reste.
+assert(!env.hero.listeners.has('pointerenter') && !env.hero.listeners.has('pointermove'),'hero has no pointer tilt');
 env.card.listeners.get('pointerenter')({clientX:1360,clientY:100,pointerType:'mouse'});env.flush();
 assert.equal(env.card.values.get('--card-rx'),'6.000deg');
 assert.equal(env.card.values.get('--card-ry'),'8.000deg');
@@ -53,7 +49,7 @@ assert(env.card.classes.has('is-tilting'));
 env.card.listeners.get('pointerover')({target:{closest(){return {};}}});
 assert.equal(env.card.values.get('--card-rx'),'0deg','interactive controls stop the moving target immediately');
 assert(!env.card.classes.has('is-tilting'));
-env.card.listeners.get('pointerleave')();env.hero.listeners.get('pointerleave')();env.flush();
+env.card.listeners.get('pointerleave')();env.flush();
 assert(!env.card.classes.has('is-tilting'));
 assert.equal(Number(env.hero.values.get('--hero-x')),0);
 assert.equal(env.queue.size,0,'idle JavaScript does not animate forever');
@@ -67,7 +63,6 @@ env.media.reduced.matches=false;env.media.reduced.changed();env.visible();
 assert(env.body.classes.has('motion-enabled'),'normal preference re-enables animation');
 
 const phone=environment({width:390,fine:false});phone.visible();
-phone.hero.listeners.get('pointerenter')({clientX:300,clientY:120,pointerType:'touch'});
 phone.card.listeners.get('pointermove')({clientX:300,clientY:120,pointerType:'touch'});
 assert.equal(phone.queue.size,0,'coarse/touch pointer has no tilt loop');
 assert.equal(Number(phone.hero.values.get('--hero-x')),0);
@@ -77,10 +72,9 @@ assert.equal(quiet.queue.size,0);
 assert(!quiet.body.classes.has('motion-enabled'));
 for (const [width,factor] of [[1440,1],[1024,.75],[820,.55],[390,0]]) {
   const sized=environment({width});sized.visible();
-  sized.hero.listeners.get('pointerenter')({clientX:1440,clientY:80,pointerType:'mouse'});
   sized.card.listeners.get('pointerenter')({clientX:1360,clientY:100,pointerType:'mouse'});
   sized.flush();
-  assert.equal(Number(sized.hero.values.get('--hero-x')),factor);
+  assert.equal(Number(sized.hero.values.get('--hero-x')||0),0);
   assert.equal(parseFloat(sized.card.values.get('--card-ry')),8*factor);
 }
 const hybrid=environment();hybrid.visible();

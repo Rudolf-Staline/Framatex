@@ -73,7 +73,7 @@ body.fx-pro :focus-visible { outline: 2px solid var(--p-cyan); outline-offset: 2
 .fx-pro .sidebar::before, .fx-pro .sidebar > .brand::after { display: none; }
 .fx-pro .sidebar > .brand { display: flex; justify-content: center; margin: 0; padding: 8px 12px; background: var(--p-logo); border-bottom: 1px solid rgba(255,255,255,.08); text-decoration: none; }
 /* Logo officiel non déformé : seul le fond uni du carré est rogné (object-fit: cover). */
-.fx-pro .sidebar .brand-mark { display: block; width: 196px; max-width: 100%; height: 84px; object-fit: cover; object-position: 50% 50%; border-radius: 0; box-shadow: none; }
+.fx-pro .sidebar .brand-mark { display: block; width: 168px; max-width: 100%; height: auto; aspect-ratio: 480 / 161; object-fit: contain; object-position: left center; border-radius: 0; box-shadow: none; margin: 6px 0 2px; }
 .fx-pro .sidebar .brand-text { display: none; }
 .fx-pro .fx-side-context { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 16px 6px 20px; }
 .fx-pro .fx-side-context span { font-size: 12px; color: rgba(255,255,255,.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -115,7 +115,7 @@ body.fx-pro :focus-visible { outline: 2px solid var(--p-cyan); outline-offset: 2
 
 /* Menu réduit (ordinateur) : icônes seules, libellé en infobulle native. */
 .fx-pro .fx-collapsed .sidebar > .brand { padding: 10px 8px; }
-.fx-pro .fx-collapsed .sidebar .brand-mark { width: 52px; height: 52px; object-fit: contain; }
+.fx-pro .fx-collapsed .sidebar .brand-mark { width: 52px; height: auto; object-fit: contain; }
 .fx-pro .fx-collapsed :is(.fx-side-context span, .fx-nav-title, .sidebar .nav-btn span, .fx-badge, .user > div, .fx-side-actions span) { display: none; }
 .fx-pro .fx-collapsed .fx-side-context { justify-content: center; padding: 14px 0 6px; }
 .fx-pro .fx-collapsed .fx-nav { padding: 6px 12px; }
@@ -408,7 +408,7 @@ body.fx-pro :focus-visible { outline: 2px solid var(--p-cyan); outline-offset: 2
 .fx-pro .login-form h2 { font-weight: 700; color: var(--p-ink); letter-spacing: -.01em; }
 .fx-pro .login-form .primary { min-height: 44px; }
 .fx-pro .login-page .brand { background: var(--p-logo); padding: 0; overflow: hidden; border-radius: 0; }
-.fx-pro .login-page .brand .brand-mark { width: 168px; height: 64px; object-fit: cover; border-radius: 0; }
+.fx-pro .login-page .brand .brand-mark { width: 168px; height: auto; aspect-ratio: 480 / 161; object-fit: contain; border-radius: 0; }
 .fx-pro .login-page .brand .brand-text { display: none; }
 
 /* =============================================================================
@@ -516,10 +516,10 @@ body.fx-pro :focus-visible { outline: 2px solid var(--p-cyan); outline-offset: 2
 .fx-pro .fx-auth-art > .fx-auth-photo + .brand { margin: 0; }
 .fx-pro .fx-auth-art::after { content: ''; display: block; position: absolute; inset: 0; z-index: -1; background: linear-gradient(100deg, rgba(0, 44, 85, .94) 0%, rgba(0, 59, 112, .78) 45%, rgba(0, 59, 112, .35) 100%); }
 .fx-pro .fx-auth-art .brand { align-self: flex-start; display: block; padding: 0; background: var(--p-logo); border-radius: 0; box-shadow: 0 14px 30px -18px rgba(0, 0, 0, .6); }
-.fx-pro .fx-auth-art .brand .brand-mark { display: block; width: 176px; height: 66px; object-fit: cover; }
+.fx-pro .fx-auth-art .brand .brand-mark { display: block; width: 176px; height: auto; aspect-ratio: 480 / 161; object-fit: contain; }
 .fx-pro .fx-auth-art .login-hero { margin: auto 0; max-width: 560px; }
 .fx-pro .fx-auth-kicker { display: inline-block; margin: 0 0 22px; padding: 5px 10px; background: #fff; color: var(--p-navy); font: 600 11.5px/1 var(--fx-font); letter-spacing: .32em; text-transform: uppercase; }
-.fx-pro .fx-auth-art h1 { margin: 0; color: #fff; font-family: "Iowan Old Style", "Baskerville", "Times New Roman", serif; font-size: clamp(40px, 4.4vw, 68px); font-weight: 600; line-height: 1.02; letter-spacing: -.02em; }
+.fx-pro .fx-auth-art h1 { margin: 0; color: #fff; font-family: var(--fx-font-serif); font-size: clamp(40px, 4.4vw, 68px); font-weight: 600; line-height: 1.02; letter-spacing: -.02em; }
 .fx-pro .fx-auth-art h1 em { font-style: normal; color: #8fd4f3; }
 .fx-pro .fx-auth-art .login-hero p:last-child { margin: 22px 0 0; max-width: 46ch; color: rgba(255, 255, 255, .82); font-size: 16px; line-height: 1.65; }
 .fx-pro .fx-auth-art .login-caption { margin: 0; color: rgba(255, 255, 255, .7); font-size: 12px; font-weight: 600; letter-spacing: .24em; text-transform: uppercase; }
@@ -558,7 +558,7 @@ body.fx-pro :focus-visible { outline: 2px solid var(--p-cyan); outline-offset: 2
   .fx-pro .fx-auth-art { min-height: 300px; padding: 28px 20px; }
   .fx-pro .fx-auth-art .login-hero { margin: 32px 0 20px; }
   .fx-pro .fx-auth-art h1 { font-size: 36px; }
-  .fx-pro .fx-auth-art .brand .brand-mark { width: 140px; height: 52px; }
+  .fx-pro .fx-auth-art .brand .brand-mark { width: 140px; height: auto; }
 }
 @media (max-width: 820px) { .fx-pro .fx-exit-top span { display: none; } .fx-pro .fx-exit-top { padding: 0; width: 38px; justify-content: center; } }
 /* Le voile reprend toute la surface (annule les cercles décoratifs hérités de .login-art). */
@@ -703,3 +703,6 @@ body[aria-busy="true"] .content { cursor: progress; }
 .modal .primary.danger { background: var(--fx-danger); border-color: var(--fx-danger); }
 .modal .primary.danger:disabled { opacity: .55; cursor: not-allowed; }
 .trash-clearance { border: 1px dashed var(--fx-line); border-radius: var(--fx-radius); padding: 12px 14px; margin: 10px 0; background: var(--fx-surface); }
+
+/* Refonte : chiffres alignés dans tout l'espace de travail (tableaux, compteurs, indicateurs). */
+.fx-pro { font-variant-numeric: tabular-nums; }

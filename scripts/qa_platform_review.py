@@ -307,7 +307,7 @@ def run_checks(qa, base, password, ids, tmp):
     qa.run('Landing', 'Routes /, /espace-client, /espace-framatex, /api/health et CSP', routes)
     def assets():
         for path in ('/assets/landing/logo-framatex.jpg', '/assets/brand/tokens.css', '/assets/brand/framatex-app.css',
-                     '/assets/brand/fonts/dm-sans-latin-400-normal.woff2', '/assets/landing/redesign/espace-client.webp',
+                     '/assets/brand/fonts/source-serif-4-latin-wght-normal.woff2', '/assets/landing/redesign/espace-client.webp',
                      '/assets/landing/value-chain/study-needs.png', '/assets/landing/redesign/notre-solution.webp', '/assets/client/client.js'):
             assert anon.get(path).status_code == 200, path
     qa.run('Landing', 'Logo officiel, design system, polices et visuels servis localement', assets)

@@ -78,7 +78,13 @@ def scenario(base, email, password, blobs, rec, idx, open_urls, tech_id, deadlin
             lid = created.json()['id']
             t0 = time.perf_counter(); ok = True
             for url in open_urls:
-                r = c.get(url.replace('{id}', lid)); ok = ok and r.status_code < 400
+                try:
+                    r = c.get(url.replace('{id}', lid)); ok = ok and r.status_code < 400
+                except httpx.HTTPError as exc:
+                    ok = False
+                    rec.add(f'ouverture commande ({len(open_urls)} req.)', time.perf_counter() - t0,
+                            False, 0, f'{exc.__class__.__name__}: {exc}'[:200])
+                    return
             rec.add(f'ouverture commande ({len(open_urls)} req.)', time.perf_counter() - t0, ok, 200 if ok else 500, '')
             step('modification fiche', 'PATCH', f'/api/launches/{lid}/sheet', json={'color': 'Bleu', 'quantity': 100 + idx})
             staged = step('dépôt PDF (analyse/OCR)', 'POST', f'/api/launches/{lid}/document-uploads', data={'folder': 'jaune'},

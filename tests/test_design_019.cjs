@@ -20,8 +20,8 @@ assert(app.includes('class="command-hero"'));
 assert(app.includes('class="executive-grid"'));
 assert(app.includes('class="home-rail"'));
 assert(app.includes('data-view="${view}"'));
-assert(app.includes("['assistant','info','Assistant']"));
-assert(app.includes("['chatbot','layers','Chatbot métier']"));
+assert(app.includes("['assistant','compass','Assistant de navigation']"));
+assert(app.includes("['chatbot','chat','Chatbot métier']"));
 assert(assistant.includes('function assistantPage()'));
 assert(assistant.includes("'/api/assistant/chat?business_only=true'"));
 assert(assistant.includes("'/api/assistant/guide'"));
@@ -32,7 +32,7 @@ assert(assistant.includes('e(source.entry.label)'));
 assert(assistant.includes('assistantThread'));
 assert(assistant.includes('guideNavigation'));
 assert(assistant.includes('e(response.answer)'));
-assert(assistant.includes('Assistant de prise en main'));
+assert(assistant.includes("business?'Chatbot métier':'Assistant de navigation'"));
 assert(workspace.includes('function openGuideDrawer()'));
 const renderContext=vm.createContext({
  icon:()=>'',e:value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),

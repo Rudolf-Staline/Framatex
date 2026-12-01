@@ -8,11 +8,12 @@ Chaque modification est journalisée avec l'ancienne et la nouvelle valeur.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .access import must_access
@@ -83,8 +84,20 @@ def sheet_out(db: Session, user: User, launch) -> dict:
     account = db.get(ClientAccount, ops.client_account_id) if ops and ops.client_account_id else None
     values["client_account"] = ({"id": account.id, "client_code": account.client_code, "raison_sociale": account.raison_sociale}
                                 if account else None)
-    return {"launch_id": launch.id, "values": values, "labels": LABELS,
+    return {"launch_id": launch.id, "revision": launch.updated_at.isoformat(), "values": values, "labels": LABELS,
             "can_edit": bool(can(user, "launch.update", None, launch.id))}
+
+
+def _same_revision(actual, expected: str | None) -> bool:
+    if not expected:
+        return True
+    try:
+        parsed = datetime.fromisoformat(expected.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return abs((actual - parsed).total_seconds()) < 0.000001
 
 
 def apply_sheet(db: Session, user: User, launch, values: dict) -> dict:
@@ -119,11 +132,18 @@ def read_sheet(launch_id: str, user: User = Depends(get_current_user), db: Sessi
 
 
 @router.patch("/api/launches/{launch_id}/sheet")
-def update_sheet(launch_id: str, payload: SheetIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def update_sheet(launch_id: str, payload: SheetIn, user: User = Depends(get_current_user), db: Session = Depends(get_db),
+                 if_unmodified_since: str | None = Header(default=None, alias="If-Unmodified-Since")):
     audit, must, _ = _deps()
     must(user, "launch.read")
     launch = must_access(db, user, launch_id)
     must(user, "launch.update")
+    # Serialize competing edits after the access check. A stale browser cannot
+    # silently overwrite the values read by another collaborator.
+    launch = db.scalar(select(type(launch)).where(type(launch).id == launch_id).with_for_update())
+    if not _same_revision(launch.updated_at, if_unmodified_since):
+        raise HTTPException(409, detail={"message": "La fiche a changé depuis sa lecture.",
+                                         "current_revision": launch.updated_at.isoformat()})
     changes = apply_sheet(db, user, launch, payload.model_dump(exclude_unset=True))
     if changes:
         audit(db, user, "launch.sheet.update", "launch", launch.id, {"changes": changes})

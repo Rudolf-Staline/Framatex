@@ -13,7 +13,7 @@
      compte en attente → activation par FRAMATEX → connexion Client → brouillon et
      demande envoyée → FRAMATEX « Accepter et créer le Dossier Jaune » → dossier
      ouvert avec ses 4 sous-dossiers → statut « Acceptée » côté Client → déconnexion ;
-   - à 1440, 1024, 820 et 390 px : pages principales des trois espaces, sans
+   - à 1920, 1440, 1024, 820 et 390 px : pages principales des trois espaces, sans
      défilement horizontal ni erreur JavaScript bloquante.
 
 Résultats : <output>/demo-results.json et captures dans <output>/captures/.
@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import qa_platform_review as recette  # noqa: E402  (même dossier)
 
-WIDTHS = (1440, 1024, 820, 390)
+WIDTHS = (1920, 1440, 1024, 820, 390)
 IGNORED_CONSOLE = ('status of 401',)   # sondes de session avant connexion : comportement normal
 
 

@@ -1,4 +1,11 @@
-# Framatex — Dossier jaune numérique (MVP 0.19)
+# FRAMATEX — plateforme unifiée du Dossier Jaune
+
+> **Branche finale unifiée.** Cette version réunit le socle documentaire, la mémoire métier proactive,
+> les notifications et l’outbox email de Bilal avec le chatbot borné, les citations et le worker OCR
+> de Rudolf. PostgreSQL 17 reste obligatoire; Gemini, PaddleOCR et Supabase sont facultatifs.
+> Commencer par [l’architecture finale](docs/FINAL_UNIFIED_ARCHITECTURE.md),
+> [l’installation Windows](docs/FINAL_WINDOWS_INSTALLATION.md) et
+> [le rapport de livraison](docs/FINAL_DELIVERY_REPORT.md).
 
 > **Workflow Client final sur la plateforme intégrée** : décisions de commande,
 > pièces demandées avec corrections et versions, partage réel et retrait vers un
@@ -62,7 +69,7 @@ Deux nouveaux modules sont accessibles en bas de la fiche de chaque **lancement 
 
 ## Installation
 
-**Prérequis :** Python 3.11 ou ultérieur et accès Internet pour installer les dépendances. Aucun gestionnaire Node.js n'est nécessaire pour lancer l'interface.
+**Prérequis :** Python 3.11 ou ultérieur (Python 3.12 recommandé et validé), PostgreSQL 17 et accès Internet pour installer les dépendances. Aucun gestionnaire Node.js n'est nécessaire pour lancer l'interface.
 
 Sous **Linux/macOS**, dans le dossier `framat-mvp` :
 
@@ -118,9 +125,13 @@ Ouvrez **http://127.0.0.1:8000** : la page d’accueil publique propose deux ent
 | Emails 0.8 | Archivage manuel EML et suivi d’engagements confirmés par une personne habilitée |
 | Pilotage 0.9 | Vue priorisée des actions métier réellement visibles et de leurs échéances |
 | Guide 0.9 | Assistant de navigation déterministe fondé sur des procédures locales et les droits utilisateur |
+| Chatbot métier | Requêtes serveur bornées, citations document/version/page, mémoire et historique email administrateur; Gemini facultatif |
+| Mémoire proactive | Reconnaissance nom/alias/référence, partenaires multiples, alertes préventives validées |
+| Messagerie | Brouillons, outbox PostgreSQL, SMTP, quotas, idempotence, automatisations et worker indépendant |
+| OCR/index | Tesseract validé; PaddleOCR réel dans un environnement séparé; PP-StructureV3 expérimental; file durable et passages citables |
 | Audit | Journal des opérations de création, mise à jour, dépôt, consultation et décisions |
 
-**Les valeurs utilisées dans le moteur de cohérence restent relevées manuellement ; les champs OCR confirmés ne sont pas injectés dans ce moteur automatiquement.** Les formules Excel sont inspectées sans exécution. L'OCR local est disponible en option pour les images et PDF scannés ; cette version ne recalcule pas les besoins matière et n'utilise pas d'IA générative. Les alertes indiquent un **impact possible**, elles ne modifient pas les fichiers, le calcul des prix ou les données ORLI. Les règles et statuts de démonstration ne sont pas des règles officiellement validées par Framatex.
+**Les valeurs utilisées dans le moteur de cohérence restent relevées manuellement ; les champs OCR confirmés ne sont pas injectés dans ce moteur automatiquement.** Les formules Excel sont inspectées sans exécution. L'OCR local est disponible pour les images et PDF scannés. Les règles documentaires et la classification fiable restent déterministes ; Gemini est une aide conversationnelle facultative, désactivée par défaut et sans droit d'action autonome. La plateforme ne recalcule pas les besoins matière. Les alertes indiquent un **impact possible** : elles ne modifient ni les fichiers, ni le calcul des prix, ni les données ORLI. Les règles et statuts de démonstration ne sont pas des règles officiellement validées par FRAMATEX.
 
 ### Tester le parcours de démonstration
 

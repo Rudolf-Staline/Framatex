@@ -34,6 +34,7 @@ from .quality_models import DocumentDatum, CrossDocumentRule, QualityDecision, E
 from .intake_models import ConfirmedField
 from .spec_models import ClientRequirement, SpecificationAmbiguity
 from .mail_models import ArchivedEmail, EmailCommitment
+from .email_models import OutgoingEmail, EmailTemplate, EmailAutomationRule
 from .impact_sim_models import ImpactSimulation
 from .orli_models import OrliImportBatch, OrliImportedLaunch, OrliLink
 from .material_models import MaterialLine, MaterialPlanRevision, MaterialMovement
@@ -87,6 +88,9 @@ async def lifespan(app: FastAPI):
     from .idempotency import purge_expired
     with SessionLocal() as db:
         purge_expired(db)
+    from .email_service import ensure_email_defaults
+    with SessionLocal() as db:
+        ensure_email_defaults(db); db.commit()
     yield
 
 # Profil de production (FRAMATEX_ENV=production) : documentation d'API non publiée, sauf demande explicite.
@@ -536,6 +540,14 @@ async def save_direct_upload(db, user, stored, entity, title, doc_type, comment,
         strict = bool(previous and db.get(DocumentIdentification, previous.id))
         db.commit()                     # connexion rendue au pool pendant l'analyse (aucune écriture en cours)
         identification = await run_in_threadpool(assess_direct, STORAGE / stored[1], stored[0], entity.slug, doc_type, strict)
+        # Les anciens endpoints de dépôt direct restent pris en charge. Ils doivent
+        # bénéficier du même contrôle contextuel que le parcours guidé, sans rendre
+        # ce contrôle bloquant ni transformer une recommandation en décision.
+        if identification and identification.get('analysis'):
+            from .contextual_verification import assess
+            identification['analysis']['verification'] = assess(
+                db, user, entity.launch, identification['analysis'], folder=entity.slug, doc_type=doc_type,
+            )
         result = (persist_version(db, user, stored, document, comment, identification) if document else
                   persist_document(db, user, stored, entity, title, doc_type, comment, identification))
         db.commit()
@@ -571,6 +583,8 @@ def persist_version(db, user, stored, doc, comment, identification=None):
         db.add(DocumentIdentification(version_id=version.id, **identification))
         from .document_search import index_document_version
         index_document_version(db, version, identification.get('analysis'))
+        from .contextual_verification import notify_review
+        notify_review(db, doc, version, identification.get('analysis', {}).get('verification'))
     if comment.strip():
         from .internal_routes import append_comment
         append_comment(db, user, version, comment)
@@ -902,6 +916,8 @@ app.include_router(workflow_router)
 # Module 0.4 — contrôles à partir des valeurs et fichiers réellement enregistrés.
 from .quality_routes import router as quality_router
 app.include_router(quality_router)
+from .email_routes import router as email_router
+app.include_router(email_router)
 
 # Module 0.5 — suggestions sans classement automatique ni intégration ORLI.
 from .intake_routes import router as intake_router

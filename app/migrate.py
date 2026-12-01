@@ -15,13 +15,13 @@ from .core import Base, engine, PG_SCHEMA
 
 # Import every registered model before inspecting metadata.
 from . import models, completeness_models, workflow_models, quality_models, intake_models  # noqa: F401
-from . import spec_models, mail_models, impact_sim_models, orli_models, material_models # noqa: F401
+from . import spec_models, mail_models, email_models, impact_sim_models, orli_models, material_models # noqa: F401
 from . import approval_models, sharing_models, pilot_models # noqa: F401
 from . import client_models # noqa: F401
 from . import internal_models # noqa: F401
 from . import client_workflow_models # noqa: F401
 from . import document_intake_models # noqa: F401
-from . import document_intelligence_models # noqa: F401
+from . import document_intelligence_models, document_index_models # noqa: F401
 from . import access_models # noqa: F401  (0013_access_management)
 
 # Include the migration ledger in SQLAlchemy metadata so test databases that
@@ -69,18 +69,26 @@ def postgresql_heads() -> tuple[str | None, str]:
     from alembic.script import ScriptDirectory
     head = ScriptDirectory.from_config(_alembic_config()).get_current_head()
     with engine.connect() as conn:
-        return MigrationContext.configure(conn, opts={"version_table_schema": PG_SCHEMA}).get_current_revision(), head
+        options = {"version_table_schema": PG_SCHEMA} if PG_SCHEMA else {}
+        return MigrationContext.configure(conn, opts=options).get_current_revision(), head
 
 
 def migrate_postgresql():
     from alembic import command
     config = _alembic_config()
-    with engine.begin() as conn:
-        conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:schema))"), {"schema": PG_SCHEMA})
-        conn.exec_driver_sql(f'CREATE SCHEMA IF NOT EXISTS "{PG_SCHEMA}"')
-        conn.exec_driver_sql(f'REVOKE ALL ON SCHEMA "{PG_SCHEMA}" FROM PUBLIC')
-        config.attributes['connection'] = conn
-        command.upgrade(config, 'head')
+    with engine.connect() as lock:
+        key = f'framatex:{PG_SCHEMA or "default"}'
+        lock.execute(text('SELECT pg_advisory_lock(hashtext(:key))'), {'key': key})
+        try:
+            with engine.begin() as conn:
+                if PG_SCHEMA:
+                    conn.exec_driver_sql(f'CREATE SCHEMA IF NOT EXISTS "{PG_SCHEMA}"')
+                    conn.exec_driver_sql(f'REVOKE ALL ON SCHEMA "{PG_SCHEMA}" FROM PUBLIC')
+                config.attributes['connection'] = conn
+                command.upgrade(config, 'head')
+        finally:
+            lock.execute(text('SELECT pg_advisory_unlock(hashtext(:key))'), {'key': key})
+            lock.commit()
     current, head = postgresql_heads()
     return [current or 'aucune']
 

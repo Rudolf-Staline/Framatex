@@ -20,9 +20,9 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = data_dir(ROOT)
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DATABASE_URL, engine_config, PG_SCHEMA = database_configuration(ROOT, DATA_DIR)
-IS_POSTGRES = PG_SCHEMA is not None
-IS_SQLITE = not IS_POSTGRES
-engine = create_engine(DATABASE_URL, pool_pre_ping=True, **engine_config)
+IS_POSTGRES = DATABASE_URL.startswith('postgresql')
+IS_SQLITE = DATABASE_URL.startswith('sqlite')
+engine = create_engine(DATABASE_URL, **engine_config)
 if PG_SCHEMA:
     install_postgresql_search_path(engine, PG_SCHEMA)
 if DATABASE_URL.startswith("sqlite") and ":memory:" not in DATABASE_URL:

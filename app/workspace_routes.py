@@ -12,11 +12,12 @@ import unicodedata
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .core import get_db, get_current_user
-from .models import DocumentVersion, Launch, User
+from .models import Document, DocumentVersion, Folder, Launch, User
+from .document_intake_models import DocumentIdentification
 from .completeness import evaluate
 from .workflow_models import ImpactAlert, ImpactRule
 from .spec_models import ClientRequirement, SpecificationAmbiguity
@@ -55,12 +56,65 @@ def _add(out: list, launch: Launch, *, kind: str, title: str, description: str, 
                 "folder": folder, "document_id": document_id, "version_id": version_id})
 
 
+def _contextual_verification_items(db, user, launches, permitted):
+    """One bounded query for document-agent findings visible to this user.
+
+    Findings remain recommendations stored with their version; this function only
+    exposes those already readable in the matching folder to the dashboard/chatbot.
+    """
+    if not launches:
+        return []
+    ids = [launch.id for launch in launches]
+    latest = (select(func.max(DocumentVersion.number)).where(
+        DocumentVersion.document_id == Document.id, DocumentVersion.deleted_at.is_(None)
+    ).correlate(Document).scalar_subquery())
+    rows = db.execute(select(DocumentIdentification, DocumentVersion, Document, Folder, Launch).join(
+        DocumentVersion, DocumentVersion.id == DocumentIdentification.version_id).join(
+        Document, Document.id == DocumentVersion.document_id).join(Folder, Folder.id == Document.folder_id).join(
+        Launch, Launch.id == Folder.launch_id).where(Folder.launch_id.in_(ids),
+        Document.deleted_at.is_(None), DocumentVersion.deleted_at.is_(None),
+        DocumentVersion.number == latest)).all()
+    items = []
+    for identification, version, document, folder, launch in rows:
+        from .access_control import launch_scope
+        with launch_scope(launch.id):
+            allowed = (permitted(user, "document.read", folder.slug)
+                       and permitted(user, "controls.read", folder.slug))
+        if not allowed:
+            continue
+        verification = (identification.analysis or {}).get("verification") or {}
+        for finding in verification.get("findings", []):
+            if finding.get("level") not in {"critical", "warning"}:
+                continue
+            _add(items, launch, kind="contextual_verification",
+                 title="Contrôle documentaire : " + finding.get("title", "vérification requise"),
+                 description=(finding.get("recommendation") or "Relire le document source.")[:210],
+                 rank=1, area="documents", action="open_launch", item_id=f"{version.id}:{finding.get('code', 'review')}",
+                 folder=folder.slug, document_id=document.id, version_id=version.id)
+    return items
+
+
 @router.get("/api/workspace/priorities")
 def priorities(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return build_priorities(user, db)
 
 
-def build_priorities(user, db, launch=None, cache=None):
+@router.get("/api/assistant/status")
+def assistant_status(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """État explicite des assistants : aucune simulation n'est présentée comme Gemini."""
+    deps()[0](user, "launch.read")
+    from . import assistant_gemini
+    active = assistant_gemini.enabled()
+    return {
+        "chatbot": {"provider": "gemini" if active else "local", "status": "active" if active else "fallback_local"},
+        "navigation": {"provider": "gemini" if active else "local", "status": "active" if active else "fallback_local"},
+        "document_review": {"provider": "gemini_multimodal" if assistant_gemini.document_enabled() else "local",
+                            "status": "active" if assistant_gemini.document_enabled() else "fallback_local"},
+        "notice": "Les résultats locaux restent disponibles et les données sont filtrées par habilitation.",
+    }
+
+
+def build_priorities(user, db, launch=None, cache=None, quality_cache=None, launches=None, prefetch=None):
     """Liste consolidée, seulement des éléments dont les sources sont lisibles.
 
     Priorités déterministes : 0 échéance dépassée, 1 anomalie/action à traiter,
@@ -71,7 +125,11 @@ def build_priorities(user, db, launch=None, cache=None):
     today = datetime.now(ZoneInfo("Africa/Casablanca")).date()
     horizon = today + timedelta(days=7)
     from .access import visible
-    launches = [launch] if launch else visible(db, user, db.scalars(select(Launch).order_by(Launch.created_at.desc())).all())
+    # ``launches`` is supplied by the month-scoped dashboard so the expensive
+    # priority engines never scan historical rows that are not in the current
+    # view.  The standalone endpoint keeps the previous all-visible behaviour.
+    launches = [launch] if launch else (list(launches) if launches is not None else
+                                        visible(db, user, db.scalars(select(Launch).order_by(Launch.created_at.desc())).all()))
     items = []
     visible_launches = launches if launch else [l for l in launches if l.status != "Clôturé"]
     for launch in visible_launches:
@@ -90,8 +148,9 @@ def build_priorities(user, db, launch=None, cache=None):
                      description=f"Sous-dossier {row['folder'].capitalize()} · {row['document_type']}",
                      rank=1, area="documents", action="open_launch", item_id=row["id"],
                      folder=row["folder"], document_id=row["documents"][0]["id"] if row["documents"] else None)
-            alerts = db.scalars(select(ImpactAlert).where(ImpactAlert.launch_id == launch.id,
-                                                          ImpactAlert.status.in_(["to_review", "action_required"]))).all()
+            alerts = (prefetch.get("alerts", {}).get(launch.id, []) if prefetch is not None else
+                      db.scalars(select(ImpactAlert).where(ImpactAlert.launch_id == launch.id,
+                                                            ImpactAlert.status.in_(["to_review", "action_required"]))).all())
             for alert in alerts:
                 rule = db.get(ImpactRule, alert.rule_id)
                 if not rule or not all(permitted(user, action, folder)
@@ -102,7 +161,9 @@ def build_priorities(user, db, launch=None, cache=None):
                      description=rule.instruction[:210], rank=1, area="workflow",
                      action="open_launch", item_id=alert.id, folder=rule.target_folder,
                      version_id=alert.source_ref_id if rule.source_kind == "document" else None)
-            for req in db.scalars(select(ClientRequirement).where(ClientRequirement.launch_id == launch.id)).all():
+            requirements = (prefetch.get("requirements", {}).get(launch.id, []) if prefetch is not None else
+                            db.scalars(select(ClientRequirement).where(ClientRequirement.launch_id == launch.id)).all())
+            for req in requirements:
                 source_folder = _source_folder(db, req.source_version_id)
                 evidence_folder = _source_folder(db, req.evidence_version_id)
                 if not source_folder or not permitted(user,"document.read",source_folder):
@@ -116,7 +177,9 @@ def build_priorities(user, db, launch=None, cache=None):
                      description={"uncovered":"Justificatif absent", "to_verify":"Preuve à examiner",
                                   "source_changed":"Document source modifié", "evidence_changed":"Preuve remplacée"}.get(state,"À examiner"),
                      rank=1, area="spec", action="open_launch", item_id=req.id)
-            for amb in db.scalars(select(SpecificationAmbiguity).where(SpecificationAmbiguity.launch_id == launch.id)).all():
+            ambiguities = (prefetch.get("ambiguities", {}).get(launch.id, []) if prefetch is not None else
+                           db.scalars(select(SpecificationAmbiguity).where(SpecificationAmbiguity.launch_id == launch.id)).all())
+            for amb in ambiguities:
                 source_folder = _source_folder(db, amb.source_version_id)
                 clarification_folder = _source_folder(db, amb.clarification_version_id)
                 if not source_folder or not permitted(user,"document.read",source_folder):
@@ -129,9 +192,11 @@ def build_priorities(user, db, launch=None, cache=None):
                 _add(items, launch, kind="ambiguity", title="Clarification requise",
                      description=amb.question[:210], rank=1, area="spec", action="open_launch", item_id=amb.id)
             if permitted(user,"document.read","rose"):
-                for commitment in db.scalars(select(EmailCommitment).where(
-                        EmailCommitment.launch_id == launch.id,
-                        EmailCommitment.status.in_(["pending", "postponed"]))).all():
+                commitments = (prefetch.get("commitments", {}).get(launch.id, []) if prefetch is not None else
+                               db.scalars(select(EmailCommitment).where(
+                                   EmailCommitment.launch_id == launch.id,
+                                   EmailCommitment.status.in_(["pending", "postponed"]))).all())
+                for commitment in commitments:
                     if not commitment.due_date:
                         continue  # Date inconnue : ne pas inventer d'urgence.
                     try:
@@ -146,7 +211,8 @@ def build_priorities(user, db, launch=None, cache=None):
                          rank=0 if overdue else 2, area="mail", action="open_launch",
                          item_id=commitment.id, deadline=commitment.due_date)
     from .internal_service import extra_actions
-    items.extend(extra_actions(db, user, visible_launches))
+    items.extend(_contextual_verification_items(db, user, visible_launches, permitted))
+    items.extend(extra_actions(db, user, visible_launches, quality_cache=quality_cache, related_cache=prefetch))
     items.sort(key=lambda row: (row["rank"], row["deadline"] or "9999-12-31",
                                 row["launch_name"].casefold(),row["id"]))
     counts = {"urgent":sum(i["priority"] == "urgent" for i in items),
@@ -182,7 +248,7 @@ GUIDES = (
 
 @router.post("/api/assistant/guide")
 def guide(payload: GuideRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Réponses prévalidées, sans IA et sans lecture du contenu des documents."""
+    """Guide local vérifié, avec classification Gemini facultative et bornée."""
     must, permitted = deps()
     must(user, "launch.read")
     launch = None
@@ -203,12 +269,33 @@ def guide(payload: GuideRequest, user: User = Depends(get_current_user), db: Ses
         return can(u, action, folder) or bool(folder) and any(can(u, action, folder, lid) for lid in assigned_ids)
 
     phrase = _normalize(payload.question)
+    navigation_folder = None
+    navigation_source = "Guide de navigation intégré · règles locales"
     if "memoire metier" in phrase and can(user, "launch.read"):
         return {"title": "Mémoire métier",
                 "answer": "Ouvrez Mémoire métier pour consulter les retours d’expérience et les fiches partenaires. Filtrez par commande pour retrouver les notes et leurs justificatifs.",
                 "destination": "experience", "launch_id": None, "area": None,
                 "folder": None, "requires_human_action": True, "source": "Guide de navigation intégré · règles locales"}
     hits = [g for g in GUIDES if any(term in phrase for term in g[1])]
+    if not hits:
+        # Gemini ne fabrique jamais une destination : il ne peut sélectionner
+        # qu'une rubrique déjà décrite dans GUIDES. Le guide local reste le
+        # repli si la clé est absente ou si le fournisseur échoue.
+        try:
+            from . import assistant_gemini
+            if assistant_gemini.enabled():
+                db.commit()
+                intent = assistant_gemini.navigate(payload.question)
+                if intent.area == "memory" and can(user, "launch.read"):
+                    return {"title": "Mémoire métier", "answer": "Ouvrez Mémoire métier pour consulter les retours d’expérience et les fiches partenaires.",
+                            "destination": "experience", "launch_id": None, "area": None, "folder": None,
+                            "requires_human_action": True, "source": "Guide de navigation · Gemini + route vérifiée"}
+                hits = [g for g in GUIDES if g[0] == intent.area]
+                navigation_folder = intent.folder
+                navigation_source = "Guide de navigation · Gemini + route vérifiée"
+        except Exception:
+            # L'indisponibilité d'un fournisseur ne doit pas dégrader l'aide locale.
+            hits = []
     for area, _, title, answer, permission, folder in hits:
         if permission == "admin":
             from .main import is_admin
@@ -235,12 +322,14 @@ def guide(payload: GuideRequest, user: User = Depends(get_current_user), db: Ses
                 folder = "rose"
             elif not any(permitted(user,"document.read",slug) for slug in ("jaune","rose","bleu","vert")):
                 continue
+            elif navigation_folder and permitted(user, "document.read", navigation_folder):
+                folder = navigation_folder
         destination = ("home" if area == "priorities" else area if area in ("launches","admin") else "detail" if launch else "launches")
         return {"title":title, "answer":answer, "destination":destination,
                 "launch_id":launch.id if launch and destination == "detail" else None,
                 "area":area if destination == "detail" else None,
                 "folder":folder if folder and permitted(user,"document.read",folder) else None,
-                "requires_human_action":True,"source":"Guide de navigation intégré · règles locales"}
+                "requires_human_action":True,"source":navigation_source}
     return {"title":"Question à préciser", "answer":"Je n'ai pas de procédure vérifiée pour cette question ou vous n'avez pas accès à la rubrique. Reformulez votre demande ou contactez l'administrateur.",
             "destination":None,"launch_id":None,"area":None,"folder":None,
             "requires_human_action":True,"source":"Guide de navigation intégré · aucune recherche dans vos documents"}

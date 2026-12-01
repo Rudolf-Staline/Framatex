@@ -105,7 +105,7 @@ assert(run(`DASH_KPIS.todo.map(k => k[0]).includes('duplicate_documents')`));
 for (const file of fs.readdirSync('static').filter(f => f.endsWith('.js')))
   assert(!/[Vv]ersion 0\.\d+/.test(fs.readFileSync(`static/${file}`, 'utf8')), file);
 
-// 7. Espace Client : 4 entrées de menu, onglets Documents sur les routes existantes.
+// 7. Espace Client : navigation centralisée, dont les notifications, et onglets Documents existants.
 const client = fs.readFileSync('static/client/client.js', 'utf8');
 const nav = client.slice(client.indexOf('const NAV = ['), client.indexOf('];', client.indexOf('const NAV = [')));
 assert.deepEqual([...nav.matchAll(/label: '([^']+)'/g)].map(m => m[1]), ['Mes demandes', 'Nouvelle demande', 'Documents', 'Notifications', 'Mon compte']);
@@ -114,7 +114,7 @@ for (const route of ['#/documents-demandes', '#/documents-transmis', '#/document
 // 8. Landing : ordre demandé et mouvement réduit respecté.
 const landing = fs.readFileSync('static/landing/index.html', 'utf8');
 const order = [...landing.matchAll(/<section class="([^"]+)"(?: id="([^"]+)")?/g)].map(m => m[2] || m[1]);
-assert.deepEqual(order, ['accueil', 'solution', 'dossier-numerique', 'espaces', 'savoir-faire', 'partenariat', 'cta']);
+assert.deepEqual(order, ['accueil', 'solution', 'dossier-numerique', 'espaces', 'chaine-de-valeur', 'savoir-faire', 'chiffres', 'equipe', 'partenariat', 'cta']);
 assert(fs.readFileSync('static/landing/landing.js', 'utf8').includes("prefers-reduced-motion: reduce"));
 assert(fs.readFileSync('static/brand/dossier.css', 'utf8').includes('prefers-reduced-motion'));
 console.log('Dossier Jaune : checklist, ordre métier, états, ciblage depuis le tableau de bord, menu Client et landing OK');

@@ -103,6 +103,11 @@
 .du-analysis.is-conflict { background: #fff3dc; border-color: #e0ae60; color: #543704; }
 .du-analysis p, .du-analysis ul { margin: 4px 0 8px; }
 .du-analysis ul { padding-left: 20px; }
+.du-verification { background: #f2f7fc; border: 1px solid #c7d9ef; padding: 12px; border-radius: 10px; margin: 10px 0; overflow-wrap: anywhere; }
+.du-verification.is-conflict { background: #fff3dc; border-color: #e0ae60; color: #543704; }
+.du-verification p, .du-verification ul { margin: 4px 0 8px; }
+.du-verification ul { padding-left: 20px; }
+.du-verification li small { display: block; margin-top: 3px; }
 .du-error { color: #912026; font-weight: 700; }
 .dj-upload [hidden] { display: none !important; }
 .dj-upload .modal-actions { position: sticky; bottom: 0; z-index: 1; padding: 8px 0; background: var(--fx-white); flex-wrap: wrap; }
@@ -420,3 +425,16 @@
 .user-role, .breadcrumb-home, .topbar-environment { color: var(--fx-muted); }
 body .topbar-search kbd { color: var(--fx-text); border-color: var(--fx-line-strong); }
 .ops-link-row small { color: var(--fx-muted); }
+
+/* Refonte : dossiers colorés (Phosphor duotone) et pictogrammes de format (Material Icon Theme). */
+.fx-folder-ico { width: 22px; height: 22px; }
+.fx-folder-ico--jaune { color: var(--fx-folder-jaune); }
+.fx-folder-ico--rose { color: var(--fx-folder-rose); }
+.fx-folder-ico--bleu { color: var(--fx-folder-bleu); }
+.fx-folder-ico--vert { color: var(--fx-folder-vert); }
+.fx-folder-ico--neutre { color: var(--fx-muted); }
+.fx-file-ico { width: 20px; height: 20px; flex: none; display: inline-flex; vertical-align: middle; }
+.fx-file-ico--generic svg { width: 20px; height: 20px; color: var(--fx-muted); }
+.dj-doc-cell { display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 10px; align-items: start; }
+.dj-doc-cell > .fx-file-ico { grid-row: span 2; margin-top: 1px; }
+.dj-doc-cell > strong, .dj-doc-cell > small { grid-column: 2; }

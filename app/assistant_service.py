@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import aliased
 
 from .access import must_access
-from .access_control import can
+from .access_control import can, is_admin
 from .approval_models import ApprovalRun, ApprovalStage
 from .completeness import evaluate
 from .document_passages import describe_location
@@ -28,6 +28,9 @@ _MEMORY_WORDS = re.compile(
     r"\b(memoire metier|historique (?:du fournisseur|du client|de l.atelier|avec)|retours? d.experience|incidents?|recommandations?|"
     r"points? de vigilance|antecedents?)\b"
 )
+_COMMUNICATION_WORDS = re.compile(
+    r"\b(emails?|e-mails?|courriels?|messages? envoyes?|communications?|messagerie|smtp)\b"
+)
 _MEMORY_PARTY = re.compile(r"\b(?:ce|cet|cette|le|la|du|des|les)\s+(fournisseur|atelier|client)s?\b")
 _COLLECTIVE_PROBLEMS = re.compile(
     r"\b(?:problemes?|difficultes?|incidents?|retards?|non.conformites?)\b.*"
@@ -44,6 +47,7 @@ _TOPICS = {
     "overview": ("Commandes et avancement", _ORDER_WORDS),
     "completeness": ("Pièces manquantes et validations", _CONTROL_WORDS),
     "documents": ("Documents et versions", _DOCUMENT_WORDS),
+    "communications": ("Communications email", _COMMUNICATION_WORDS),
     "anomalies": ("Anomalies à examiner", re.compile(r"\b(anomal\w*|ecart\w*|incoher\w*|alert\w*|correct\w*)\b")),
     "priorities": ("Priorités métier", re.compile(r"\b(priorit\w*|urgen\w*|retard\w*|echeanc\w*|d.abord|actions? a)\b")),
 }
@@ -262,7 +266,7 @@ def retrieve(db, user, question: str, launch_id: str | None, context: Conversati
         return Retrieval([], context, "Indiquez la référence de la commande pour vérifier ses contrôles, pièces et validations.")
     if not focus and topics == {"overview"} and not _ORDER_LIST.search(phrase):
         return Retrieval([], context, "Indiquez la référence de la commande ou ouvrez son dossier.")
-    if not focus and topics - {"memory"} and not launches:
+    if not focus and topics - {"memory", "communications"} and not launches:
         return Retrieval([], context, "Aucune commande consultable.")
     if not topics and not procedures:
         return Retrieval([], context)
@@ -281,6 +285,8 @@ def retrieve(db, user, question: str, launch_id: str | None, context: Conversati
                                  history=history, semantic=semantic)
     if "memory" in topics:
         sections.append(memory_section(db, user, phrase, focus, restrict_to_launches=bool(named)))
+    if "communications" in topics:
+        sections.append(communications_section(db, user, focus))
     if procedures and include_procedures:
         from .workspace_routes import GuideRequest, guide
         for clause in procedures[:3]:
@@ -366,6 +372,35 @@ def memory_section(db, user, phrase: str, focus, *, restrict_to_launches: bool) 
     if summary:
         note = f"{len(selected)} retours consultables chez {len(groups)} partenaires. Répartition : {summary}. Jusqu’à six notes affichées."
     # The existing renderer keeps ordered sections out of Gemini's input.
+    return Section(title, facts, ordered=True, note=note)
+
+
+def communications_section(db, user, focus) -> Section:
+    """Expose l'historique sortant aux seuls administrateurs de la messagerie."""
+    from .email_models import OutgoingEmail
+
+    title = _TOPICS["communications"][0]
+    if not is_admin(user):
+        return Section(title, [], note="La messagerie n’est pas accessible avec vos habilitations.")
+    query = select(OutgoingEmail)
+    if focus:
+        query = query.where(OutgoingEmail.launch_id.in_([launch.id for launch in focus]))
+    rows = db.scalars(query.order_by(OutgoingEmail.created_at.desc(), OutgoingEmail.id).limit(6)).all()
+    labels = {
+        "accepted_smtp": "Accepté par le serveur SMTP (réception non prouvée)",
+        "draft": "Brouillon", "pending": "En attente", "scheduled": "Planifié",
+        "retry": "Nouvelle tentative prévue", "permanent_failure": "Échec permanent",
+        "uncertain": "Résultat incertain", "canceled": "Annulé", "simulation": "Simulation",
+    }
+    facts = []
+    for row in rows:
+        state = labels.get(row.status, row.status.replace("_", " ").capitalize())
+        day = row.created_at.strftime("%d/%m/%Y %H:%M")
+        text = (f"{row.subject} · {day} · {state} · {row.recipient_count} destinataire(s). "
+                f"Origine : {'automatique' if row.origin == 'automation' else 'manuelle'}.")
+        facts.append(Fact(row.subject, text, row.launch_id, destination="messaging"))
+    note = ("Jusqu’aux six communications les plus récentes. Une acceptation SMTP ne prouve ni la réception ni la lecture."
+            if facts else "Aucune communication email ne correspond à ce périmètre.")
     return Section(title, facts, ordered=True, note=note)
 
 

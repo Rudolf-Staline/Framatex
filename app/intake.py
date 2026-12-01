@@ -83,6 +83,7 @@ PATTERNS = {
     "reference_article": r"\b(?:r[eé]f[eé]rence\s+(?:article|mod[eè]le)|article\s*(?:n[°o.]?|#))\s*[:#-]?\s*([A-Z0-9][A-Z0-9_/-]{2,39})",
     "client": r"\b(?:client|customer)\s*[:#-]\s*([^\n|;]{2,90})",
     "fournisseur": r"\b(?:fournisseur|supplier|vendor)\s*[:#-]\s*([^\n|;]{2,90})",
+    "atelier": r"\b(?:atelier|workshop)\s*[:#-]\s*([^\n|;]{2,90})",
     "quantite_commandee": r"\bquantit[eé]\s+command[eé]e\s*[:=]?\s*(\d[\d \u00a0\u202f.,]{0,18})\s*(pi[eè]ces?|pcs?)?",
     "quantite_produite": r"\bquantit[eé]\s+produite\s*[:=]?\s*(\d[\d \u00a0\u202f.,]{0,18})\s*(pi[eè]ces?|pcs?)?",
     "quantite_livree": r"\bquantit[eé]\s+livr[eé]e\s*[:=]?\s*(\d[\d \u00a0\u202f.,]{0,18})\s*(pi[eè]ces?|pcs?)?",
@@ -385,4 +386,8 @@ def preview(path: Path, filename: str, allow_ocr=True) -> dict:
         for locator in ("page", "sheet", "cell", "paragraph", "table", "row"): field[locator] = source.get(locator) if source else None
         field["method"] = source["method"] if source else read["method"]; field.pop("offset", None)
     reading_status = "impossible" if not read["text"] and read["limitations"] else "partial" if read["limitations"] else "success"
-    return {"schema_version":"document-intelligence/v2", "filename":filename, "sha256":read["sha256"], "method":read["method"], "reading_status":reading_status, "warnings":read["warnings"], "limitations":read["limitations"], "sources":read["sources"], "text_excerpt":read["text"][:650], "extracted_text":read["text"], "classification":classify_document(filename, read["text"]), "comparison_text":normalized(read["text"])[:12000], "comparison_lines":[line.strip()[:500] for line in read["text"].splitlines() if len(line.strip()) >= 4][:80], "fields":fields, "uncertain_fields":[item["key"] for item in fields if item["status"] == "ambiguous" or item["confidence"] < .7], "human_validation_required":True}
+    classification = classify_document(filename, read["text"])
+    from .hybrid_intelligence import verification_plan
+    plan = verification_plan(method=read["method"], limitations=read["limitations"], fields=fields,
+                             classification=classification, sources=read["sources"])
+    return {"schema_version":"document-intelligence/v2", "filename":filename, "sha256":read["sha256"], "method":read["method"], "reading_status":reading_status, "warnings":read["warnings"], "limitations":read["limitations"], "sources":read["sources"], "text_excerpt":read["text"][:650], "extracted_text":read["text"], "classification":classification, "pipeline":plan, "comparison_text":normalized(read["text"])[:12000], "comparison_lines":[line.strip()[:500] for line in read["text"].splitlines() if len(line.strip()) >= 4][:80], "fields":fields, "uncertain_fields":[item["key"] for item in fields if item["status"] == "ambiguous" or item["confidence"] < .7], "human_validation_required":True}

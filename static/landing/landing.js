@@ -40,6 +40,52 @@
   var fine = window.matchMedia('(hover: hover) and (pointer: fine)');
   var dispose = function () {};
   var clamp = function (value, low, high) { return Math.max(low, Math.min(high, value)); };
+  // Nombres en français (« 1 500 », espace fine insécable), pour les compteurs comme pour leur valeur finale.
+  var formatCount = function (value) { return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f'); };
+
+  // Menu : section active (soulignement cyan) d'après la section visible au centre de l'écran.
+  (function scrollSpy() {
+    var links = Array.prototype.slice.call(document.querySelectorAll('[data-scrollspy] a[href^="#"]'));
+    var sections = links.map(function (a) { return document.getElementById(a.getAttribute('href').slice(1)); });
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var current = null;
+    var activate = function (id) {
+      if (id === current) return; current = id;
+      links.forEach(function (a) {
+        var on = a.getAttribute('href') === '#' + id;
+        a.classList.toggle('is-active', on);
+        if (on) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current');
+      });
+    };
+    var spy = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) { if (entry.isIntersecting) activate(entry.target.id); });
+    }, { rootMargin: '-45% 0px -50% 0px' });
+    sections.forEach(function (section) { if (section) spy.observe(section); });
+    window.addEventListener('scroll', function () { if (window.scrollY < 120) activate(null); }, { passive: true });
+  })();
+
+  // Transitions de fond entre sections : la teinte d'une section apparaît quand elle entre à l'écran.
+  (function sectionTones() {
+    var toned = Array.prototype.slice.call(document.querySelectorAll('[data-tone]'));
+    if (!toned.length) return;
+    if (!('IntersectionObserver' in window)) { toned.forEach(function (el) { el.classList.add('is-toned'); }); return; }
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) { if (entry.isIntersecting) { entry.target.classList.add('is-toned'); io.unobserve(entry.target); } });
+    }, { threshold: .18 });
+    toned.forEach(function (el) { io.observe(el); });
+  })();
+
+  // Fonds photo (bandeau « FRAMATEX en chiffres ») chargés à l'approche seulement, avec ou sans animation.
+  (function lazyBackgrounds() {
+    var targets = Array.prototype.slice.call(document.querySelectorAll('[data-bg-lazy]'));
+    if (!targets.length) return;
+    var ready = function (el) { el.classList.add('is-bg-ready'); };
+    if (!('IntersectionObserver' in window)) { targets.forEach(ready); return; }
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) { if (entry.isIntersecting) { ready(entry.target); io.unobserve(entry.target); } });
+    }, { rootMargin: '600px 0px' });
+    targets.forEach(function (el) { io.observe(el); });
+  })();
 
   function startMotion() {
     var disposers = [], observers = [], frame = 0, last = 0, scrollDirty = true, layoutDirty = true;
@@ -51,6 +97,8 @@
     var cardStates = Array.from(document.querySelectorAll('[data-tilt]')).map(function (el) {
       return { el: el, x: 0, y: 0, tx: 0, ty: 0, hover: 0, target: 0, bounds: null };
     });
+    // Effet « l'image rétrécit » lié au défilement : --zoom passe de 0 (entrée par le bas) à 1 (bien en vue).
+    var zoomers = Array.from(document.querySelectorAll('[data-zoom]'));
     var photos = Array.from(document.querySelectorAll('[data-depth]')).map(function (el) {
       return { el: el, amplitude: 0, scale: 1.12, shift: 0 };
     });
@@ -91,12 +139,9 @@
       set(state.el, '--image-x', '0px'); set(state.el, '--image-y', '0px');
       state.el.classList.remove('is-tilting');
     }
-    if (hero) {
-      heroState.el = hero;
-      listen(hero, 'pointerenter', function (evt) { heroState.bounds = hero.getBoundingClientRect(); input(heroState, evt); }, { passive: true });
-      listen(hero, 'pointermove', function (evt) { input(heroState, evt); }, { passive: true });
-      listen(hero, 'pointerleave', function () { leave(heroState); }, { passive: true });
-    }
+    // Hero : plus d'inclinaison au pointeur (aucun texte incliné) ; seule la parallaxe au défilement
+    // (--hero-scroll) est conservée, appliquée à la photographie sur ordinateur par le CSS.
+    if (hero) heroState.el = hero;
     cardStates.forEach(function (state) {
       listen(state.el, 'pointerover', function (evt) {
         if (evt.target.closest('a,button,input,select,textarea')) calmInteractive(state);
@@ -182,8 +227,18 @@
         var vh = window.innerHeight;
         if (hero && visible.has(hero)) {
           var scrollValue = clamp(window.scrollY / hero.offsetHeight, 0, 1) * (window.innerWidth <= 640 ? 14 : 42);
-          writes.push(function () { set(hero, '--hero-scroll', scrollValue.toFixed(2) + 'px'); });
+          var heroProgress = clamp(window.scrollY / (hero.offsetHeight * .85), 0, 1);
+          writes.push(function () {
+            set(hero, '--hero-scroll', scrollValue.toFixed(2) + 'px');
+            set(hero, '--hero-progress', heroProgress.toFixed(4));
+          });
         }
+        zoomers.forEach(function (el) {
+          if (!visible.has(el)) return;
+          var box = el.getBoundingClientRect();
+          var progress = clamp((vh - box.top) / (vh * .85), 0, 1);
+          writes.push(function () { set(el, '--zoom', progress.toFixed(4)); });
+        });
         photos.forEach(function (item) {
           if (!visible.has(item.el)) return;
           var rect = item.el.getBoundingClientRect();
@@ -233,7 +288,7 @@
       counters.forEach(function (counter) {
         if (!counter.start) counter.start = now;
         var t = clamp((now - counter.start) / 900, 0, 1);
-        writes.push(function () { counter.el.textContent = String(Math.round(counter.target * (1 - Math.pow(1 - t, 3)))); });
+        writes.push(function () { counter.el.textContent = formatCount(Math.round(counter.target * (1 - Math.pow(1 - t, 3)))); });
         if (t < 1) moving = true;
       });
       counters = counters.filter(function (counter) { return now - counter.start < 900; });
@@ -254,7 +309,7 @@
         });
         scroll();
       }, { rootMargin: '60px 0px' });
-      [hero, chain].concat(photos.map(function (x) { return x.el; }), cardStates.map(function (x) { return x.el; }))
+      [hero, chain].concat(photos.map(function (x) { return x.el; }), cardStates.map(function (x) { return x.el; }), zoomers)
         .filter(Boolean).forEach(function (el) { view.observe(el); });
       observers.push(view);
       var reveal = new IntersectionObserver(function (entries) {
@@ -278,7 +333,7 @@
       stages.forEach(function (stage) { if (chain.getBoundingClientRect().top >= window.innerHeight) stage.classList.add('is-pending'); });
       observers.push(reveal);
     } else {
-      [hero, chain].concat(photos.map(function (x) { return x.el; })).filter(Boolean).forEach(function (el) { visible.add(el); });
+      [hero, chain].concat(photos.map(function (x) { return x.el; }), zoomers).filter(Boolean).forEach(function (el) { visible.add(el); });
     }
     listen(document, 'transitionend', function (evt) { if (evt.propertyName === 'transform') evt.target.classList.remove('is-entering'); });
     listen(window, 'scroll', scroll, { passive: true }); listen(window, 'resize', resize, { passive: true });
@@ -292,7 +347,7 @@
       document.querySelectorAll('.is-pending, .is-entering, .is-revealed, .is-tilting, .is-active, .is-passed, .is-motion-visible').forEach(function (el) {
         el.classList.remove('is-pending', 'is-entering', 'is-revealed', 'is-tilting', 'is-active', 'is-passed', 'is-motion-visible');
       });
-      document.querySelectorAll('[data-count]').forEach(function (el) { el.textContent = el.dataset.count; });
+      document.querySelectorAll('[data-count]').forEach(function (el) { el.textContent = formatCount(el.dataset.count); });
     };
   }
   function configure() {

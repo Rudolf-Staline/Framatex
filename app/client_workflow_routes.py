@@ -376,6 +376,14 @@ def share_document(client_id: str, payload: ShareInput,
         event_key=f"shared-document:{item.id}", kind="document_shared",
         title="Nouveau document partagé", message=item.title, priority="normal",
         target_kind="shared_document", target_id=item.id)
+    from .email_service import enqueue_automation, ensure_email_defaults
+    client = db.get(ClientAccount, client_id)
+    launch = version.document.folder.launch
+    ensure_email_defaults(db)
+    enqueue_automation(db, "client.document_shared", recipients=[client.email],
+        context={"client_name": client.raison_sociale, "document_name": item.title,
+                 "order_reference": launch.order_ref or launch.name},
+        event_key=item.id, client_id=client.id, launch_id=launch.id)
     db.commit()
     return shared_out(db, item, internal=True)
 

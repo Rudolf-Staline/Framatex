@@ -1,4 +1,4 @@
-"""Notifications internes : pas d'email, SMS, webhook ni destinataire hors des habilitations.
+"""Notifications internes et alimentation facultative de l'outbox email.
 
 Sécurité à deux niveaux : filtrage à la génération *et* lors de chaque lecture,
 ce qui empêche une notification ancienne d'exposer un dossier après retrait d'un droit.
@@ -7,6 +7,20 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from .models import User
 from .notification_service import upsert_notification
+
+
+def _queue_internal_email(db: Session, user: User, *, event_key: str, kind: str,
+                          title: str, message: str, launch):
+    from .email_service import enqueue_automation, ensure_email_defaults
+    event_name = {'approval': 'internal.approval', 'impact': 'internal.impact',
+                  'quality_recheck': 'internal.quality_recheck'}.get(kind)
+    if not event_name:
+        return
+    ensure_email_defaults(db)
+    enqueue_automation(db, event_name, recipients=[user.email],
+        context={'recipient_name': user.name, 'action_title': title, 'action_message': message,
+                 'order_reference': launch.order_ref or launch.name},
+        event_key=f'{event_key}:{user.id}', launch_id=launch.id, recipient_user_id=user.id)
 
 
 PREFERENCE_BY_KIND = {
@@ -53,6 +67,8 @@ def emit_to_role(db: Session, *, role_id: str, launch_id: str, folder: str,
             action_required=kind in {"approval", "impact", "quality_recheck"},
             action_label="Ouvrir le dossier", target_kind="launch", target_id=launch_id,
             launch_id=launch_id, folder=folder)
+        _queue_internal_email(db, user, event_key=event_key, kind=kind,
+                              title=title, message=message, launch=launch)
 
 
 def emit_to_folder(db: Session, *, launch_id: str, source_folder: str, target_folder: str,
@@ -73,6 +89,8 @@ def emit_to_folder(db: Session, *, launch_id: str, source_folder: str, target_fo
             event_key=event_key, kind=kind, title=title, message=message, priority="high",
             action_required=True, action_label="Examiner", target_kind="launch",
             target_id=launch_id, launch_id=launch_id, folder=source_folder)
+        _queue_internal_email(db, user, event_key=event_key, kind=kind,
+                              title=title, message=message, launch=launch)
 
 
 def emit_to_user(db: Session, *, user_id: str, launch_id: str, folder: str,

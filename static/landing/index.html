@@ -7,8 +7,9 @@
   <title>FRAMATEX · Portail documentaire</title>
   <meta name="description" content="Portail documentaire FRAMATEX : échanges documentaires avec nos clients et gestion structurée du dossier jaune." />
   <script src="/assets/landing/landing-redirect.js"></script>
-  <link rel="preload" as="image" href="/assets/landing/hero-textile-woman.avif" type="image/avif" fetchpriority="high" />
-  <link rel="icon" type="image/jpeg" href="/assets/landing/logo-framatex.jpg" />
+  <link rel="preload" as="image" href="/assets/landing/hero-costume-1600.avif" imagesrcset="/assets/landing/hero-costume-960.avif 960w, /assets/landing/hero-costume-1600.avif 1600w" imagesizes="(max-width: 760px) 100vw, 60vw" type="image/avif" fetchpriority="high" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/brand/favicon-32.png" />
+  <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png" />
   <link rel="stylesheet" href="/assets/brand/tokens.css" />
   <link rel="stylesheet" href="/assets/landing/landing.css?v=landing-premium-1" />
   <link rel="stylesheet" href="/assets/landing/motion.css?v=landing-premium-1" />
@@ -21,61 +22,74 @@
   <a class="skip-link" href="#contenu">Aller au contenu</a>
 
   <header class="site-header" data-header>
-    <div class="container header-inner">
-      <a class="brand" href="/" aria-label="FRAMATEX — Accueil" data-media>
-        <img class="brand-logo" src="/assets/landing/logo-framatex.jpg" alt="FRAMATEX" width="500" height="500" data-fallback />
-        <span class="asset-placeholder brand-placeholder" aria-hidden="true">Logo FRAMATEX · logo-framatex.jpg</span>
-      </a>
-      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" data-nav-toggle>
-        <span class="nav-toggle-label">Menu</span>
-        <span class="nav-toggle-bars" aria-hidden="true"><span></span><span></span></span>
-      </button>
-      <nav class="site-nav" id="site-nav" aria-label="Navigation principale">
-        <ul>
-          <li><a href="#solution">Notre solution</a></li>
-          <li><a href="#espaces">Nos espaces</a></li>
-          <li><a href="#savoir-faire">Savoir-faire</a></li>
-          <li><a href="#partenariat">Partenariat</a></li>
-          <li><a href="#contact">Contact</a></li>
+    <div class="topbar">
+      <div class="container topbar-inner">
+        <ul class="topbar-group" aria-label="Implantations">
+          <li class="topbar-item"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-map-pin"/></svg><span>Villeneuve-d’Ascq</span><small>France</small></li>
+          <li class="topbar-item"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-map-pin"/></svg><span>Casablanca</span><small>Maroc</small></li>
         </ul>
-      </nav>
+        <ul class="topbar-group" aria-label="Contact">
+          <li><a class="topbar-item" href="tel:+33681751350"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-phone"/></svg><span>+33 6 81 75 13 50</span></a></li>
+          <li><a class="topbar-item" href="mailto:contact@framatex.net"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-envelope-simple"/></svg><span>contact@framatex.net</span></a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="mainbar">
+      <div class="container header-inner">
+        <a class="brand" href="/" aria-label="FRAMATEX — Accueil" data-media>
+          <img class="brand-logo" src="/assets/brand/logo-framatex-plaque-240.webp" srcset="/assets/brand/logo-framatex-plaque-240.webp 1x, /assets/brand/logo-framatex-plaque-480.webp 2x" alt="FRAMATEX" width="240" height="95" data-fallback />
+          <span class="brand-tag" aria-hidden="true"><strong>Portail</strong><span>documentaire</span></span>
+          <span class="asset-placeholder brand-placeholder" aria-hidden="true">Logo FRAMATEX</span>
+        </a>
+        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" data-nav-toggle>
+          <span class="nav-toggle-label">Menu</span>
+          <span class="nav-toggle-bars" aria-hidden="true"><span></span><span></span></span>
+        </button>
+        <nav class="site-nav" id="site-nav" aria-label="Navigation principale">
+          <ul data-scrollspy>
+            <li><a href="#solution"><svg class="ph-ico nav-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-folder-open"/></svg><span>Notre solution</span></a></li>
+            <li><a href="#savoir-faire"><svg class="ph-ico nav-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-scissors"/></svg><span>Savoir-faire</span></a></li>
+            <li><a href="#equipe"><svg class="ph-ico nav-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-users-three"/></svg><span>Équipe</span></a></li>
+            <li><a href="#partenariat"><svg class="ph-ico nav-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-handshake"/></svg><span>Partenariat</span></a></li>
+          </ul>
+          <div class="nav-access">
+            <a class="access-btn access-btn-outline" href="/espace-client"><span class="access-ico"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-briefcase"/></svg></span><span>Espace Client</span></a>
+            <a class="access-btn access-btn-solid" href="/espace-framatex"><span class="access-ico"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-lock-simple"/></svg></span><span>Espace FRAMATEX</span></a>
+          </div>
+        </nav>
+      </div>
     </div>
   </header>
 
   <main id="contenu">
-    <!-- 1. Hero -->
-    <section class="hero" id="accueil" aria-labelledby="hero-title" data-hero>
-      <div class="hero-media" data-media data-parallax>
-        <picture>
-          <source srcset="/assets/landing/hero-textile-woman.avif" type="image/avif" />
-          <source srcset="/assets/landing/hero-textile-woman.webp" type="image/webp" />
-          <img src="/assets/landing/hero-textile-woman.jpg" alt="Femme travaillant dans un atelier textile" width="1440" height="810" fetchpriority="high" decoding="async" data-fallback />
-        </picture>
-      </div>
-      <div class="hero-weave" aria-hidden="true"></div>
-      <div class="container hero-inner">
-        <div class="hero-copy" data-hero-copy>
-          <p class="eyebrow eyebrow-light">Portail documentaire FRAMATEX</p>
-          <h1 id="hero-title">
-            <span>Chaque commande.</span>
-            <span>Chaque document.</span>
-            <span class="hero-accent">Au bon endroit.</span>
-          </h1>
-          <p class="hero-lead">Une plateforme dédiée aux échanges documentaires avec nos clients et à la gestion structurée du dossier jaune.</p>
-          <div class="hero-actions">
-            <a class="btn btn-primary hero-cta" href="#espaces">Accéder à mon espace <span class="arrow" aria-hidden="true">→</span></a>
-            <a class="text-link text-link-light" href="#solution">Découvrir notre solution</a>
-          </div>
+    <!-- 1. Hero : panneau bleu nuit, courbe et liseré cyan, photographie à droite -->
+    <section class="hero hero-split" id="accueil" aria-labelledby="hero-title" data-hero>
+      <div class="hero-photo" data-media>
+        <div class="hero-photo-inner">
+          <picture>
+            <source srcset="/assets/landing/hero-costume-960.avif 960w, /assets/landing/hero-costume-1600.avif 1600w" sizes="(max-width: 760px) 100vw, 60vw" type="image/avif" />
+            <source srcset="/assets/landing/hero-costume-960.webp 960w, /assets/landing/hero-costume-1600.webp 1600w" sizes="(max-width: 760px) 100vw, 60vw" type="image/webp" />
+            <img src="/assets/landing/hero-costume-1600.jpg" srcset="/assets/landing/hero-costume-960.jpg 960w, /assets/landing/hero-costume-1600.jpg 1600w" sizes="(max-width: 760px) 100vw, 60vw" alt="Costume beige sur mesure, chemise rayée et cravate prune, devant un bardage en bois" width="1600" height="900" fetchpriority="high" decoding="async" data-fallback />
+          </picture>
         </div>
       </div>
-      <div class="hero-foot">
-        <div class="container hero-foot-inner">
-          <span>Villeneuve-d’Ascq</span>
-          <span class="hero-foot-sep" aria-hidden="true"></span>
-          <span>Casablanca</span>
+      <svg class="hero-curve" viewBox="0 0 400 800" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        <path class="hero-curve-fill" d="M0 0H232C318 190 352 430 304 618C288 684 262 744 230 800H0Z" />
+        <path class="hero-curve-line" pathLength="1" d="M232 0C318 190 352 430 304 618C288 684 262 744 230 800" />
+      </svg>
+      <div class="container hero-inner">
+        <div class="hero-copy" data-hero-copy>
+          <h1 id="hero-title" class="hero-title">
+            <span class="hero-line"><span>Vos commandes.</span></span>
+            <span class="hero-line"><span>Vos documents.</span></span>
+            <span class="hero-line"><span>Un seul espace.</span></span>
+          </h1>
+          <span class="hero-rule" aria-hidden="true"></span>
+          <p class="hero-lead">Le portail de suivi des commandes et des échanges documentaires de FRAMATEX.</p>
         </div>
       </div>
     </section>
+
 
     <!-- 2. Notre solution -->
     <section class="section solution" id="solution" aria-labelledby="solution-title">
@@ -83,14 +97,14 @@
         <div class="solution-head reveal">
           <p class="eyebrow">Notre solution</p>
           <h2 id="solution-title">Digitaliser les échanges sans perdre les repères métier</h2>
-          <figure class="solution-media solution-team-media" data-media data-depth>
+          <figure class="solution-media solution-team-media" data-media data-depth data-zoom>
             <picture>
-              <source srcset="/assets/landing/notre-solution-equipe-640.avif 640w, /assets/landing/notre-solution-equipe.avif 1200w" sizes="(max-width: 900px) 92vw, 520px" type="image/avif" />
-              <source srcset="/assets/landing/notre-solution-equipe-640.webp 640w, /assets/landing/notre-solution-equipe.webp 1200w" sizes="(max-width: 900px) 92vw, 520px" type="image/webp" />
-              <img src="/assets/landing/notre-solution-equipe.jpg" srcset="/assets/landing/notre-solution-equipe-640.jpg 640w, /assets/landing/notre-solution-equipe.jpg 1200w" sizes="(max-width: 900px) 92vw, 520px" alt="Équipe réunie autour d’une table de travail : ordinateurs, carnets ouverts et poignée de main" width="1200" height="900" loading="lazy" decoding="async" data-fallback />
+              <source srcset="/assets/landing/savoir-faire/table-de-coupe-640.avif 640w, /assets/landing/savoir-faire/table-de-coupe-1200.avif 1200w" sizes="(max-width: 900px) 92vw, 520px" type="image/avif" />
+              <source srcset="/assets/landing/savoir-faire/table-de-coupe-640.webp 640w, /assets/landing/savoir-faire/table-de-coupe-1200.webp 1200w" sizes="(max-width: 900px) 92vw, 520px" type="image/webp" />
+              <img src="/assets/landing/savoir-faire/table-de-coupe-1200.jpg" srcset="/assets/landing/savoir-faire/table-de-coupe-640.jpg 640w, /assets/landing/savoir-faire/table-de-coupe-1200.jpg 1200w" sizes="(max-width: 900px) 92vw, 520px" alt="Tailleur préparant une pièce de costume sur une table de coupe, dans un atelier de confection" width="1200" height="801" loading="lazy" decoding="async" data-fallback />
             </picture>
-            <figcaption>Des échanges structurés, au plus près des équipes.</figcaption>
-            <span class="asset-placeholder media-placeholder" aria-hidden="true">Photographie d’équipe à intégrer</span>
+            <figcaption>Chaque dossier part d’un vrai travail d’atelier.</figcaption>
+            <span class="asset-placeholder media-placeholder" aria-hidden="true">Photographie d’atelier à intégrer</span>
           </figure>
         </div>
         <div class="solution-body reveal">
@@ -135,62 +149,45 @@
       </div>
     </section>
 
-    <section class="section spaces" id="espaces" aria-labelledby="spaces-title">
+    <section class="section spaces" id="espaces" aria-labelledby="spaces-title" data-tone>
       <div class="container">
-        <div class="section-head section-head-split reveal">
-          <div>
-            <p class="eyebrow">Un portail, deux espaces</p>
-            <h2 id="spaces-title">Choisissez votre espace</h2>
-          </div>
-          <p class="section-intro">Deux accès complémentaires pour simplifier la gestion des commandes et des documents, côté client comme côté FRAMATEX.</p>
+        <div class="section-head section-head-center reveal">
+          <p class="eyebrow">Un portail, deux espaces</p>
+          <h2 id="spaces-title">Choisissez votre espace</h2>
+          <p class="section-intro">Deux accès complémentaires, côté client et côté FRAMATEX, pour suivre les mêmes commandes.</p>
         </div>
-
-        <div class="spaces-stack">
-          <article class="space space-client reveal" data-tilt aria-labelledby="space-client-title">
-            <div class="space-body">
-              <div class="space-top">
-                <span class="space-index">01</span>
-                <span class="space-audience">Pour nos clients</span>
-              </div>
-              <h3 id="space-client-title">Espace Client</h3>
-              <p class="space-text">Déposez une demande de commande et transmettez simplement les documents nécessaires à FRAMATEX.</p>
-              <ul class="space-list">
-                <li><span class="space-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg></span>Demande de commande</li>
-                <li><span class="space-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 17v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></span>Dépôt des documents demandés</li>
-                <li><span class="space-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 17v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></span>Documents transmis par FRAMATEX</li>
-              </ul>
-              <a class="btn btn-primary space-cta" href="/espace-client">Accéder à l’espace client <span class="arrow" aria-hidden="true">→</span></a>
-            </div>
-            <div class="space-media" data-media data-depth>
+        <div class="portals" data-zoom>
+          <article class="portal portal-client reveal" aria-labelledby="space-client-title">
+            <div class="portal-media" aria-hidden="true">
               <picture>
-                <source srcset="/assets/landing/redesign/espace-client.avif" type="image/avif" />
-                <img src="/assets/landing/redesign/espace-client.webp" alt="Échantillons de tissus et croquis de modèles sur une table d’atelier" width="1448" height="1086" loading="lazy" decoding="async" data-fallback />
+                <source srcset="/assets/landing/savoir-faire/bandeau-tweed-960.avif 960w, /assets/landing/savoir-faire/bandeau-tweed-1600.avif 1600w" sizes="(max-width: 900px) 94vw, 600px" type="image/avif" />
+                <source srcset="/assets/landing/savoir-faire/bandeau-tweed-960.webp 960w, /assets/landing/savoir-faire/bandeau-tweed-1600.webp 1600w" sizes="(max-width: 900px) 94vw, 600px" type="image/webp" />
+                <img src="/assets/landing/savoir-faire/bandeau-tweed-960.jpg" srcset="/assets/landing/savoir-faire/bandeau-tweed-960.jpg 960w, /assets/landing/savoir-faire/bandeau-tweed-1600.jpg 1600w" sizes="(max-width: 900px) 94vw, 600px" alt="" width="960" height="480" loading="lazy" decoding="async" />
               </picture>
-              <span class="asset-placeholder media-placeholder" aria-hidden="true">Photo à intégrer · redesign/espace-client.webp</span>
+            </div>
+            <div class="portal-body">
+              <svg class="ph-ico portal-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-briefcase"/></svg>
+              <h3 id="space-client-title">Espace Client</h3>
+              <p class="portal-desc">Gérez vos demandes et vos échanges documentaires.</p>
+              <ul class="portal-list" role="list"><li><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-check-circle"/></svg><span>Déposer une demande de commande</span></li><li><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-check-circle"/></svg><span>Transmettre et consulter vos documents</span></li><li><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-check-circle"/></svg><span>Suivre vos demandes</span></li></ul>
+              <a class="btn portal-cta" href="/espace-client">Accéder à l’espace Client <span class="arrow" aria-hidden="true">→</span></a>
             </div>
           </article>
-
-          <article class="space space-internal reveal" data-tilt aria-labelledby="space-internal-title">
-            <div class="space-body">
-              <div class="space-top">
-                <span class="space-index">02</span>
-                <span class="space-audience">Accès réservé</span>
-              </div>
-              <h3 id="space-internal-title">Espace FRAMATEX</h3>
-              <p class="space-text">Accès réservé aux collaborateurs FRAMATEX pour la gestion interne des commandes et du dossier jaune numérique.</p>
-              <ul class="space-list">
-                <li><span class="space-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M8 9h8M8 13h5"/></svg></span>Commandes et lancements</li>
-                <li><span class="space-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3Z"/></svg></span>Dossier jaune numérique</li>
-                <li><span class="space-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg></span>Connexion sécurisée</li>
-              </ul>
-              <a class="btn btn-light space-cta" href="/espace-framatex">Accéder à l’espace FRAMATEX <span class="arrow" aria-hidden="true">→</span></a>
-            </div>
-            <div class="space-media" data-media data-depth>
+          <article class="portal portal-internal reveal" aria-labelledby="space-internal-title">
+            <div class="portal-media" aria-hidden="true">
               <picture>
-                <source srcset="/assets/landing/redesign/espace-framatex.avif" type="image/avif" />
-                <img src="/assets/landing/redesign/espace-framatex.webp" alt="Rouleaux de tissu alignés dans un atelier textile" width="1448" height="1086" loading="lazy" decoding="async" data-fallback />
+                <source srcset="/assets/landing/savoir-faire/atelier-tissus-640.avif 640w, /assets/landing/savoir-faire/atelier-tissus-1100.avif 1100w" sizes="(max-width: 900px) 94vw, 600px" type="image/avif" />
+                <source srcset="/assets/landing/savoir-faire/atelier-tissus-640.webp 640w, /assets/landing/savoir-faire/atelier-tissus-1100.webp 1100w" sizes="(max-width: 900px) 94vw, 600px" type="image/webp" />
+                <img src="/assets/landing/savoir-faire/atelier-tissus-640.jpg" srcset="/assets/landing/savoir-faire/atelier-tissus-640.jpg 640w, /assets/landing/savoir-faire/atelier-tissus-1100.jpg 1100w" sizes="(max-width: 900px) 94vw, 600px" alt="" width="640" height="411" loading="lazy" decoding="async" />
               </picture>
-              <span class="asset-placeholder media-placeholder" aria-hidden="true">Photo à intégrer · redesign/espace-framatex.webp</span>
+            </div>
+            <div class="portal-body">
+              <svg class="ph-ico portal-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-building-office"/></svg>
+              <h3 id="space-internal-title">Espace FRAMATEX</h3>
+              <p class="portal-desc">Pilotez les commandes et gérez le dossier jaune.</p>
+              <ul class="portal-list" role="list"><li><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-check-circle"/></svg><span>Pilotage des commandes</span></li><li><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-check-circle"/></svg><span>Contrôle documentaire</span></li><li><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-check-circle"/></svg><span>Collaboration interne</span></li></ul>
+              <p class="portal-note"><svg class="ph-ico" aria-hidden="true" focusable="false"><use href="/assets/brand/icons/landing-sprite.svg#ph-lock-simple"/></svg><span>Accès réservé aux collaborateurs FRAMATEX</span></p>
+              <a class="btn portal-cta" href="/espace-framatex">Accéder à l’espace FRAMATEX <span class="arrow" aria-hidden="true">→</span></a>
             </div>
           </article>
         </div>
@@ -198,10 +195,10 @@
     </section>
 
     <!-- 4. Chaîne de valeur -->
-    <!-- Bandeau défilant : étapes de la chaîne de valeur (décoratif, contenu repris de la section suivante) -->
-    <div class="marquee" aria-hidden="true"><div class="marquee-track"><div class="marquee-group"><span>Étude de vos besoins</span><i aria-hidden="true"></i><span>Collectionning</span><i aria-hidden="true"></i><span>Stratégie de sourcing</span><i aria-hidden="true"></i><span>Gestion de production</span><i aria-hidden="true"></i><span>Gestion de livraison</span><i aria-hidden="true"></i><span>Villeneuve-d’Ascq</span><i aria-hidden="true"></i><span>Casablanca</span><i aria-hidden="true"></i></div><div class="marquee-group"><span>Étude de vos besoins</span><i aria-hidden="true"></i><span>Collectionning</span><i aria-hidden="true"></i><span>Stratégie de sourcing</span><i aria-hidden="true"></i><span>Gestion de production</span><i aria-hidden="true"></i><span>Gestion de livraison</span><i aria-hidden="true"></i><span>Villeneuve-d’Ascq</span><i aria-hidden="true"></i><span>Casablanca</span><i aria-hidden="true"></i></div></div></div>
+    <!-- Bandeau défilant : gamme de produits (décoratif, repris de la section « Notre savoir-faire ») -->
+    <div class="marquee marquee-range" aria-hidden="true"><div class="marquee-track"><div class="marquee-group"><span>Costumes</span><i aria-hidden="true"></i><span>Chemises</span><i aria-hidden="true"></i><span>Manteaux</span><i aria-hidden="true"></i><span>Pantalons</span><i aria-hidden="true"></i><span>Gilets</span><i aria-hidden="true"></i><span>Bermudas</span><i aria-hidden="true"></i><span>Maillots de bain</span><i aria-hidden="true"></i><span>Vêtements professionnels</span><i aria-hidden="true"></i></div><div class="marquee-group" aria-hidden="true"><span>Costumes</span><i aria-hidden="true"></i><span>Chemises</span><i aria-hidden="true"></i><span>Manteaux</span><i aria-hidden="true"></i><span>Pantalons</span><i aria-hidden="true"></i><span>Gilets</span><i aria-hidden="true"></i><span>Bermudas</span><i aria-hidden="true"></i><span>Maillots de bain</span><i aria-hidden="true"></i><span>Vêtements professionnels</span><i aria-hidden="true"></i></div></div></div>
 
-    <section class="section value-chain" id="savoir-faire" aria-labelledby="value-title">
+    <section class="section value-chain" id="chaine-de-valeur" aria-labelledby="value-title">
       <div class="container">
         <div class="section-head section-head-center reveal">
           <p class="eyebrow">Accompagnement clé en main à chaque étape de la chaîne de valeur</p>
@@ -255,6 +252,157 @@
             <p>Organisation logistique, import et expédition jusqu’à réception.</p>
           </li>
         </ol>
+      </div>
+    </section>
+
+    <!-- 6. Notre savoir-faire : photographies officielles framatex.net (voir static/landing/savoir-faire/SOURCES.md) -->
+    <section class="section craft" id="savoir-faire" aria-labelledby="craft-title" data-tone>
+      <div class="container">
+        <div class="section-head section-head-center reveal">
+          <p class="eyebrow">Notre savoir-faire</p>
+          <h2 id="craft-title">Notre savoir-faire textile</h2>
+          <p class="section-intro">Huit familles de produits finis, confectionnées dans nos ateliers partenaires au Maroc.</p>
+        </div>
+        <ul class="craft-grid reveal" role="list" data-zoom>
+          <li class="craft-card" style="--i:0">
+            <figure>
+              <picture>
+                <source srcset="/assets/landing/savoir-faire/costumes-400.avif 400w, /assets/landing/savoir-faire/costumes-720.avif 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" type="image/avif" />
+                <source srcset="/assets/landing/savoir-faire/costumes-400.webp 400w, /assets/landing/savoir-faire/costumes-720.webp 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" type="image/webp" />
+                <img src="/assets/landing/savoir-faire/costumes-400.jpg" srcset="/assets/landing/savoir-faire/costumes-400.jpg 400w, /assets/landing/savoir-faire/costumes-720.jpg 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" alt="Veste de costume bleu ciel portée sur une chemise blanche" width="400" height="257" loading="lazy" decoding="async" />
+              </picture>
+              <figcaption><span class="craft-kicker">Confection</span><span class="craft-title">Costumes</span></figcaption>
+            </figure>
+          </li>
+          <li class="craft-card" style="--i:1">
+            <figure>
+              <picture>
+                <source srcset="/assets/landing/savoir-faire/chemises-400.avif 400w, /assets/landing/savoir-faire/chemises-720.avif 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" type="image/avif" />
+                <source srcset="/assets/landing/savoir-faire/chemises-400.webp 400w, /assets/landing/savoir-faire/chemises-720.webp 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" type="image/webp" />
+                <img src="/assets/landing/savoir-faire/chemises-400.jpg" srcset="/assets/landing/savoir-faire/chemises-400.jpg 400w, /assets/landing/savoir-faire/chemises-720.jpg 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" alt="Chemise imprimée à motifs bleus, manches retroussées" width="400" height="257" loading="lazy" decoding="async" />
+              </picture>
+              <figcaption><span class="craft-kicker">Confection</span><span class="craft-title">Chemises</span></figcaption>
+            </figure>
+          </li>
+          <li class="craft-card" style="--i:2">
+            <figure>
+              <picture>
+                <source srcset="/assets/landing/savoir-faire/manteaux-400.avif 400w, /assets/landing/savoir-faire/manteaux-720.avif 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" type="image/avif" />
+                <source srcset="/assets/landing/savoir-faire/manteaux-400.webp 400w, /assets/landing/savoir-faire/manteaux-720.webp 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" type="image/webp" />
+                <img src="/assets/landing/savoir-faire/manteaux-400.jpg" srcset="/assets/landing/savoir-faire/manteaux-400.jpg 400w, /assets/landing/savoir-faire/manteaux-720.jpg 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" alt="Manteau droit en lainage gris clair" width="400" height="257" loading="lazy" decoding="async" />
+              </picture>
+              <figcaption><span class="craft-kicker">Confection</span><span class="craft-title">Manteaux</span></figcaption>
+            </figure>
+          </li>
+          <li class="craft-card" style="--i:3">
+            <figure>
+              <picture>
+                <source srcset="/assets/landing/savoir-faire/pantalons-400.avif 400w, /assets/landing/savoir-faire/pantalons-720.avif 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" type="image/avif" />
+                <source srcset="/assets/landing/savoir-faire/pantalons-400.webp 400w, /assets/landing/savoir-faire/pantalons-720.webp 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" type="image/webp" />
+                <img src="/assets/landing/savoir-faire/pantalons-400.jpg" srcset="/assets/landing/savoir-faire/pantalons-400.jpg 400w, /assets/landing/savoir-faire/pantalons-720.jpg 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" alt="Pantalon de ville à carreaux beige et gris" width="400" height="257" loading="lazy" decoding="async" />
+              </picture>
+              <figcaption><span class="craft-kicker">Confection</span><span class="craft-title">Pantalons de ville</span></figcaption>
+            </figure>
+          </li>
+          <li class="craft-card" style="--i:4">
+            <figure>
+              <picture>
+                <source srcset="/assets/landing/savoir-faire/vetements-professionnels-400.avif 400w, /assets/landing/savoir-faire/vetements-professionnels-720.avif 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" type="image/avif" />
+                <source srcset="/assets/landing/savoir-faire/vetements-professionnels-400.webp 400w, /assets/landing/savoir-faire/vetements-professionnels-720.webp 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" type="image/webp" />
+                <img src="/assets/landing/savoir-faire/vetements-professionnels-400.jpg" srcset="/assets/landing/savoir-faire/vetements-professionnels-400.jpg 400w, /assets/landing/savoir-faire/vetements-professionnels-720.jpg 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" alt="Veste de travail bleu marine aux finitions contrastées" width="400" height="257" loading="lazy" decoding="async" />
+              </picture>
+              <figcaption><span class="craft-kicker">Confection</span><span class="craft-title">Vêtements professionnels</span></figcaption>
+            </figure>
+          </li>
+          <li class="craft-card" style="--i:5">
+            <figure>
+              <picture>
+                <source srcset="/assets/landing/savoir-faire/gilets-400.avif 400w, /assets/landing/savoir-faire/gilets-720.avif 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" type="image/avif" />
+                <source srcset="/assets/landing/savoir-faire/gilets-400.webp 400w, /assets/landing/savoir-faire/gilets-720.webp 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" type="image/webp" />
+                <img src="/assets/landing/savoir-faire/gilets-400.jpg" srcset="/assets/landing/savoir-faire/gilets-400.jpg 400w, /assets/landing/savoir-faire/gilets-720.jpg 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" alt="Gilet de costume vert d’eau porté sur une chemise blanche" width="400" height="257" loading="lazy" decoding="async" />
+              </picture>
+              <figcaption><span class="craft-kicker">Confection</span><span class="craft-title">Gilets</span></figcaption>
+            </figure>
+          </li>
+          <li class="craft-card" style="--i:6">
+            <figure>
+              <picture>
+                <source srcset="/assets/landing/savoir-faire/bermudas-400.avif 400w, /assets/landing/savoir-faire/bermudas-720.avif 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" type="image/avif" />
+                <source srcset="/assets/landing/savoir-faire/bermudas-400.webp 400w, /assets/landing/savoir-faire/bermudas-720.webp 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" type="image/webp" />
+                <img src="/assets/landing/savoir-faire/bermudas-400.jpg" srcset="/assets/landing/savoir-faire/bermudas-400.jpg 400w, /assets/landing/savoir-faire/bermudas-720.jpg 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" alt="Bermuda bleu marine à motifs" width="400" height="257" loading="lazy" decoding="async" />
+              </picture>
+              <figcaption><span class="craft-kicker">Confection</span><span class="craft-title">Bermudas</span></figcaption>
+            </figure>
+          </li>
+          <li class="craft-card" style="--i:7">
+            <figure>
+              <picture>
+                <source srcset="/assets/landing/savoir-faire/maillots-de-bain-400.avif 400w, /assets/landing/savoir-faire/maillots-de-bain-720.avif 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" type="image/avif" />
+                <source srcset="/assets/landing/savoir-faire/maillots-de-bain-400.webp 400w, /assets/landing/savoir-faire/maillots-de-bain-720.webp 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" type="image/webp" />
+                <img src="/assets/landing/savoir-faire/maillots-de-bain-400.jpg" srcset="/assets/landing/savoir-faire/maillots-de-bain-400.jpg 400w, /assets/landing/savoir-faire/maillots-de-bain-720.jpg 720w" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 23vw, 290px" alt="Short de bain bleu roi, vu de dos" width="400" height="257" loading="lazy" decoding="async" />
+              </picture>
+              <figcaption><span class="craft-kicker">Confection</span><span class="craft-title">Maillots de bain</span></figcaption>
+            </figure>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 7. FRAMATEX en chiffres : valeurs publiées sur framatex.net (attributs data-value des compteurs et titre principal) -->
+    <section class="figures-band" id="chiffres" aria-labelledby="figures-title" data-bg-lazy>
+      <div class="container">
+        <h2 class="visually-hidden" id="figures-title">FRAMATEX en chiffres</h2>
+        <ul class="band-figures reveal" role="list">
+          <li><strong class="fx-num"><span data-count="35">35</span></strong><span>ans d’expertise en produits finis</span></li>
+          <li><strong class="fx-num"><span data-count="7">7</span></strong><span>ateliers de production partenaires</span></li>
+          <li><strong class="fx-num"><span data-count="27">27</span></strong><span>collaborateurs à votre service</span></li>
+          <li><strong class="fx-num"><span data-count="1500">1&#8239;500</span><small>/j</small></strong><span>produits finis réalisés en moyenne</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 8. Notre équipe et nos services -->
+    <section class="section team" id="equipe" aria-labelledby="team-title">
+      <div class="container team-grid">
+        <figure class="team-media reveal" data-media data-zoom>
+          <picture>
+            <source srcset="/assets/landing/notre-solution-equipe-640.avif 640w, /assets/landing/notre-solution-equipe.avif 1200w" sizes="(max-width: 900px) 92vw, 560px" type="image/avif" />
+            <source srcset="/assets/landing/notre-solution-equipe-640.webp 640w, /assets/landing/notre-solution-equipe.webp 1200w" sizes="(max-width: 900px) 92vw, 560px" type="image/webp" />
+            <img src="/assets/landing/notre-solution-equipe.jpg" srcset="/assets/landing/notre-solution-equipe-640.jpg 640w, /assets/landing/notre-solution-equipe.jpg 1200w" sizes="(max-width: 900px) 92vw, 560px" alt="Équipe réunie autour d’une table de travail, ordinateurs et carnets ouverts" width="1200" height="900" loading="lazy" decoding="async" data-fallback />
+          </picture>
+          <span class="asset-placeholder media-placeholder" aria-hidden="true">Photographie d’équipe à intégrer</span>
+        </figure>
+        <div class="team-body reveal">
+          <p class="eyebrow">Notre équipe et nos services</p>
+          <h2 id="team-title">Une équipe dédiée, de l’étude à la livraison</h2>
+          <p class="lead">Entre Villeneuve-d’Ascq et Casablanca, 27 collaborateurs suivent chaque projet avec un réseau de 7 ateliers de confection partenaires.</p>
+          <div class="services">
+            <details class="service" open>
+              <summary><span class="service-sign" aria-hidden="true"></span><span>Étude des dossiers techniques</span></summary>
+              <p>Lecture des fiches techniques, des mesures et des contraintes du modèle avant tout lancement.</p>
+            </details>
+            <details class="service">
+              <summary><span class="service-sign" aria-hidden="true"></span><span>Développement des PPS</span></summary>
+              <p>Réalisation et ajustement des échantillons de présérie jusqu’à leur validation.</p>
+            </details>
+            <details class="service">
+              <summary><span class="service-sign" aria-hidden="true"></span><span>Sourcing et importation</span></summary>
+              <p>Choix des tissus et fournitures, suivi des fournisseurs et organisation des importations.</p>
+            </details>
+            <details class="service">
+              <summary><span class="service-sign" aria-hidden="true"></span><span>Réalisation des produits finis</span></summary>
+              <p>Lancement de la fabrication dans nos ateliers partenaires, du patronage à la pièce finie.</p>
+            </details>
+            <details class="service">
+              <summary><span class="service-sign" aria-hidden="true"></span><span>Contrôle des productions</span></summary>
+              <p>Contrôles en cours et en fin de fabrication, selon les exigences de chaque commande.</p>
+            </details>
+            <details class="service">
+              <summary><span class="service-sign" aria-hidden="true"></span><span>Expédition vers vos dépôts</span></summary>
+              <p>Préparation des envois, documents d’expédition et livraison jusqu’à vos entrepôts.</p>
+            </details>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -340,7 +488,7 @@
     <div class="container footer-grid">
       <div class="footer-col footer-brand">
         <div class="footer-logo" data-media>
-          <img src="/assets/landing/logo-framatex.jpg" alt="FRAMATEX" width="500" height="500" data-fallback />
+          <img src="/assets/brand/logo-framatex-blanc-480.webp" srcset="/assets/brand/logo-framatex-blanc-480.webp 1x, /assets/brand/logo-framatex-blanc-960.webp 2x" alt="FRAMATEX" width="480" height="161" loading="lazy" decoding="async" data-fallback />
           <span class="asset-placeholder brand-placeholder" aria-hidden="true">Logo FRAMATEX</span>
         </div>
         <p>Accompagnement clé en main, de la collection jusqu’à la livraison des produits finis, entre la France et le Maroc.</p>
