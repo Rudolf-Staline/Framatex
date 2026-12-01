@@ -12,7 +12,8 @@
 - [x] Lot 2 — landing (contenu, photos, effets, responsive)
 - [x] Lot 3 — espace FRAMATEX (menu, tableau de bord, dossier jaune)
 - [x] Lot 4 — espace technicien/client, interfaces IA, notifications, messagerie, formulaires (harmonisation, sans refonte des écrans)
-- [ ] Lot 5 — tests, régressions, comparaison visuelle, rapport, publication
+- [x] Lot 5 — tests, régressions, comparaison visuelle, rapport, publication (voir `docs/FINAL_DESIGN_REPORT.md`)
+- [ ] Lot 6 (en attente de choix) — en-tête, hero, présentation des deux espaces (options A/B/C du rapport, § 7)
 
 ## Lot 1 — décisions
 
