@@ -35,8 +35,6 @@ Le déroulé multi-palier s’arrête volontairement à 50 dès que le p95 dépa
 - 100 événements idempotents doublés : exactement 100 lignes.
 - Échec SMTP temporaire simulé : statut `retry`; lease expiré : `uncertain`; quota atteint : 0 message réclamé.
 
-## Conclusion
-
 ## Correctif `fix/final-performance-ocr-stability` — 1 décembre 2026
 
 Le correctif est basé sur `6bdf0d837e2892a4e0a4b776182f473aedebd867` et ajoute le
