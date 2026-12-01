@@ -7,7 +7,7 @@
 - Branche de consolidation historique : `integration/final-unified-framatex`.
 - Branche livrée par cette mission : `integration/final-framatex-release-candidate`.
 - Merge d’intégration : `8afccb29b4a7505f566121127c0d1675b20ee204`.
-- Le SHA exact publié est celui renvoyé par `git rev-parse integration/final-unified-framatex`; il est aussi indiqué dans le compte rendu de la pull request.
+- Commit de validation candidate publié : `e691cafcc74453ed30fa38014e71817aeacc55b8` (le SHA de tête peut évoluer uniquement par ajout de commits documentaires).
 
 ## Livré
 
@@ -15,7 +15,7 @@ Le socle Bilal (Client, documents, habilitations, mémoire proactive, notificati
 
 Conflits résolus : migrations 0022/0023, schéma PostgreSQL forcé, routes mémoire antérieures, navigation chatbot/messagerie, recherche documentaire et dépendances Python. Une fuite d’alerte mémoire sur commande restreinte a été corrigée.
 
-Versions réellement utilisées : Python 3.12.14, FastAPI 0.141.1, SQLAlchemy 2.1.9, Alembic 1.20.1, psycopg 3.3.9, google-genai 2.34.0, Tesseract via pytesseract 0.3.13, Chromium 154. Paddle n’était pas installé.
+Versions réellement utilisées : Python 3.12.14, FastAPI 0.141.1, SQLAlchemy 2.1.9, Alembic 1.20.1, psycopg 3.3.9, google-genai 2.34.0, Tesseract via pytesseract 0.3.13, Chromium 154. PaddleOCR 3.4.1/PaddlePaddle 3.3.1 ont été validés dans un environnement OCR séparé ; PP-StructureV3 reste bloqué par l’incompatibilité CPU documentée.
 
 ## Verdict
 
