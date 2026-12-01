@@ -212,12 +212,19 @@ section des espaces, page complète).
 - **Section active du menu** : seules les sections présentes dans le menu sont soulignées. Entre deux
   ancres, la précédente reste active.
 
-## 7. Limites
+## 7. Intégration continue
+
+Le workflow `tests.yml` ne se déclenchait que sur `main`, `integration/**`, `feat/**` et `fix/**` : la branche
+`design/final-landing-interactive` n'était donc jamais testée par GitHub Actions. `design/**` a été ajouté aux
+déclencheurs (aucune autre modification du workflow). Le run du commit de tête est indiqué dans le message de
+livraison.
+
+## 8. Limites
 
 - **Logo ECC** : toujours non fourni.
 - **Non exécutés** : Windows réel, Gemini, SMTP et Gmail réels.
 
-## 8. Version
+## 9. Version
 
 Contenu validé au commit `7b6fbe64210fa9299d27d85af22c0c5bd7b7d0a9` ; le commit suivant n'ajoute que cette section. SHA de tête :
 `git ls-remote origin design/final-landing-interactive`.

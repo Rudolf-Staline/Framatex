@@ -1,7 +1,7 @@
 name: Test MVP Framatex
 on:
   push:
-    branches: [main, 'integration/**', 'feat/**', 'fix/**']
+    branches: [main, 'integration/**', 'feat/**', 'fix/**', 'design/**']
   pull_request:
 jobs:
   python-and-ui:
