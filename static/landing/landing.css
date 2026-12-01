@@ -932,7 +932,9 @@ a.topbar-item:hover, a.topbar-item:focus-visible { color: #fff; text-decoration:
 .portal-note { display: inline-flex; align-items: center; gap: 8px; margin: 2px 0 0; font-size: 13px; color: rgba(255, 255, 255, .78); }
 .portal-note .ph-ico { width: 15px; height: 15px; }
 .portal-cta { margin-top: auto; background: var(--portal-btn); border: 1px solid rgba(255, 255, 255, .18); color: #fff; text-transform: none; letter-spacing: 0; font-size: 15px; }
-.portal-body .portal-cta { margin-top: 14px; }
+.portal-body .portal-cta { margin-top: auto; }
+.portal-list, .portal-note { margin-bottom: 16px; }
+.portal-list + .portal-cta { margin-top: auto; }
 .portal-cta:hover { background: var(--portal-btn-hover); color: #fff; }
 .portal:hover, .portal:focus-within { transform: translateY(-4px); box-shadow: 0 26px 48px -30px rgba(0, 30, 60, .7); }
 .portal:hover .portal-media img, .portal:focus-within .portal-media img { transform: scale(1.07); }
@@ -941,7 +943,7 @@ a.topbar-item:hover, a.topbar-item:focus-visible { color: #fff; text-decoration:
 /* Révélation successive des deux cartes (image révélée par un masque) */
 .portal.reveal.is-pending .portal-media { clip-path: inset(0 0 0 100%); }
 .portal.reveal.is-revealed .portal-media { clip-path: inset(0); transition: clip-path 1.1s cubic-bezier(.65, 0, .35, 1); }
-.portal.reveal.is-revealed + .portal.reveal.is-revealed, .portal.reveal.is-revealed + .portal.reveal.is-revealed .portal-media { transition-delay: .16s; }
+.portal.reveal.is-entering + .portal.reveal.is-entering, .portal.reveal.is-revealed + .portal.reveal.is-revealed .portal-media { transition-delay: .16s; }
 
 /* ---------- Transitions coordonnées entre sections ---------- */
 /* Titres : masque de révélation après le sur-titre */
@@ -1021,3 +1023,18 @@ a.topbar-item:hover, a.topbar-item:focus-visible { color: #fff; text-decoration:
   .portal:hover .portal-media img, .portal:focus-within .portal-media img { transform: scale(1.02); }
   .portal .arrow, .quick-go .ph-ico { animation: none !important; }
 }
+/* Le texte du hero n'est jamais transformé (l'ancienne inclinaison au pointeur est retirée). */
+.lp.motion-enabled .hero-split .hero-copy, .lp .hero-split .hero-copy { transform: none; }
+/* Entrées au défilement à plat : pas de rotation (aucun texte incliné), seulement montée et fondu. */
+.lp.motion-enabled .reveal.is-pending { --enter-rx: 0deg; }
+/* Cartes d'espace : transformation simple (pas de perspective) ; survol/focus = levée de 4 px. */
+.lp.motion-enabled .portal.reveal { transform: translate3d(0, var(--enter-y), 0); }
+.lp.motion-enabled .portal.reveal.is-revealed:not(.is-entering) { transition: transform .45s var(--ease), box-shadow .45s var(--ease), opacity .75s ease; transition-delay: 0s; }
+.lp.motion-enabled .portal.reveal.is-revealed:hover, .lp.motion-enabled .portal.reveal.is-revealed:focus-within { --enter-y: -4px; }
+@media (prefers-reduced-motion: reduce) { .lp .portal.reveal:hover, .lp .portal.reveal:focus-within { --enter-y: 0px; } }
+/* En-tête fixe au-dessus d'un espace réservé constant : le repli de la barre supérieure et la réduction
+   de hauteur au défilement ne décalent jamais le contenu (pas de CLS). */
+:root { --header-full: 112px; }
+body.lp { padding-top: var(--header-full); }
+.site-header { position: fixed; top: 0; left: 0; right: 0; }
+@media (max-width: 960px) { :root { --header-full: 102px; } }

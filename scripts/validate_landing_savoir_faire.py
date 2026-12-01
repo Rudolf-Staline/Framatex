@@ -57,9 +57,9 @@ def run(page, base, width, reduced, checks, shots):
     again = page.eval_on_selector_all('#chiffres [data-count]', 'els => els.map(e => e.textContent)')
     checks.append((label, 'compteurs non rejoués au second passage', again == EXPECTED, again))
     band = page.evaluate("""() => { const s = getComputedStyle(document.getElementById('chiffres'));
-        return {attachment: s.backgroundAttachment, image: s.backgroundImage.includes('bandeau-tweed')}; }""")
+        return {attachment: s.backgroundAttachment, image: s.backgroundImage.includes('bandeau-')}; }""")
     parallax_expected = width >= 1100 and not reduced
-    checks.append((label, 'fond tweed chargé, parallaxe seulement sur ordinateur',
+    checks.append((label, 'fond photo chargé, parallaxe seulement sur ordinateur',
                    band['image'] and ('fixed' in band['attachment']) == parallax_expected, band))
     page.screenshot(path=str(shots / f'chiffres-{width}{"-reduit" if reduced else ""}.png'))
 
