@@ -128,7 +128,7 @@ Ouvrez **http://127.0.0.1:8000** : la page d’accueil publique propose deux ent
 | Chatbot métier | Requêtes serveur bornées, citations document/version/page, mémoire et historique email administrateur; Gemini facultatif |
 | Mémoire proactive | Reconnaissance nom/alias/référence, partenaires multiples, alertes préventives validées |
 | Messagerie | Brouillons, outbox PostgreSQL, SMTP, quotas, idempotence, automatisations et worker indépendant |
-| OCR/index | Tesseract validé; file durable et passages citables; Paddle facultatif dans un environnement séparé |
+| OCR/index | Tesseract validé; PaddleOCR réel dans un environnement séparé; PP-StructureV3 expérimental; file durable et passages citables |
 | Audit | Journal des opérations de création, mise à jour, dépôt, consultation et décisions |
 
 **Les valeurs utilisées dans le moteur de cohérence restent relevées manuellement ; les champs OCR confirmés ne sont pas injectés dans ce moteur automatiquement.** Les formules Excel sont inspectées sans exécution. L'OCR local est disponible pour les images et PDF scannés. Les règles documentaires et la classification fiable restent déterministes ; Gemini est une aide conversationnelle facultative, désactivée par défaut et sans droit d'action autonome. La plateforme ne recalcule pas les besoins matière. Les alertes indiquent un **impact possible** : elles ne modifient ni les fichiers, ni le calcul des prix, ni les données ORLI. Les règles et statuts de démonstration ne sont pas des règles officiellement validées par FRAMATEX.

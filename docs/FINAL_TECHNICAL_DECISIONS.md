@@ -11,3 +11,7 @@
 7. Le scénario de charge reste identique entre baseline et après optimisation. Aucune mesure ne sera améliorée artificiellement par réduction du parcours.
 
 Ces décisions pourront être révisées uniquement avec une preuve de test et une note dans le rapport de progression.
+
+## Décision après benchmark
+
+PaddleOCR reste disponible dans un worker isolé, mais Tesseract demeure le choix par défaut pour les documents propres : il est quatre fois moins coûteux en mémoire sur le fixture et plus rapide. PP-StructureV3 est conservé comme dépendance optionnelle de laboratoire jusqu’à résolution de l’erreur CPU/oneDNN.

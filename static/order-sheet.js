@@ -78,7 +78,7 @@ openNewLaunch = function() {
       if (typeof globalThis.bmAssociatePending === 'function') await globalThis.bmAssociatePending(created.id, event.target);
       closeModal(); toast('Dossier Jaune créé avec sa fiche commande.');
       await openLaunch(created.id, 'jaune');
-    } catch (error) { button.disabled = false; overlay.querySelector('#sheet-error').innerHTML = `<div class="error">${e(error.message)}</div>`; }
+    } catch (error) { button.disabled = false; overlay.querySelector('#sheet-error').innerHTML = `<div class="error">${e(error.message)}${error.status === 409 ? ' Rechargez la fiche avant de réessayer.' : ''}</div>`; }
   };
 };
 // Valeurs renseignées du formulaire de création (aussi utilisées par les modules qui le complètent).
@@ -109,7 +109,7 @@ async function sheetEdit(launchId) {
     button.disabled = true;
     try {
       const result = Object.keys(changed).length
-        ? await api(`/api/launches/${launchId}/sheet`, {method: 'PATCH', body: JSON.stringify(changed)})
+        ? await api(`/api/launches/${launchId}/sheet`, {method: 'PATCH', body: JSON.stringify(changed), headers: {'If-Unmodified-Since': sheet.revision}})
         : {changes: {}};
       if (typeof globalThis.bmAssociatePending === 'function') await globalThis.bmAssociatePending(launchId, event.target);
       closeModal(); toast(partnerChanges && !Object.keys(result.changes).length ? 'Partenaires associés.' : `Fiche enregistrée (${Object.keys(result.changes).length} modification${Object.keys(result.changes).length > 1 ? 's' : ''}).`);

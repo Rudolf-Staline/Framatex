@@ -43,6 +43,8 @@ FRAMATEX_DOCUMENT_INDEX_OCR_BACKEND=tesseract
 
 Pour Paddle, créez un second venv avec `requirements-ocr.txt`, puis définissez `FRAMATEX_OCR_PYTHON=C:\...\ocr-venv\Scripts\python.exe` et le backend `paddle`.
 
+Pour PP-StructureV3, installez ensuite `requirements-ocr-structure.txt` dans ce même venv OCR. Ce pipeline reste expérimental et ne doit pas être activé avant une validation CPU Windows dédiée.
+
 ## Sauvegarde et retour arrière
 
 Avant toute migration : arrêter les écritures, exécuter `scripts\backup_postgresql_windows.cmd`, copier le stockage documentaire et vérifier l’archive. Le retour arrière restaure **ensemble** la base et les fichiers. La migration `0024` refuse un downgrade automatique destructif.

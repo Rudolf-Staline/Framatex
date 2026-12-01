@@ -31,4 +31,10 @@ Les captures retenues sont dans `docs/evidence/final-unified/`. Chromium 154 a r
 - Gemini réel : **non testé**, aucune clé ni autorisation de transmettre des données à un fournisseur externe.
 - SMTP réel/test_real : **non testé**, aucun secret SMTP ni destinataire autorisé disponible. Simulation, erreurs, quotas, idempotence et reprise ont été testés.
 - Windows natif : **non exécuté** dans cet environnement Linux. Les scripts PowerShell et le superviseur ont été testés par les suites; la validation finale sur le poste Windows reste obligatoire.
-- PaddleOCR : **non installé** dans l’environnement principal. Tesseract et l’OCR scanné sont validés; Paddle reste une option de worker séparé.
+- PaddleOCR : **non installé dans l’environnement principal**, mais installé et exécuté dans le venv OCR séparé ; Tesseract et l’OCR scanné restent validés par défaut.
+
+## Release candidate — compléments du 1 décembre 2026
+
+- Benchmark hybride sur fixture isolé : Tesseract et PaddleOCR **16/16 tokens**, champs quantité/montant/client retrouvés ; 28 tests Python ciblés verts.
+- Concurrence fiche commande : révision obsolète refusée en **409**, sans écrasement silencieux.
+- PP-StructureV3 : initialisation réelle réussie ; inférence CPU bloquée par incompatibilité oneDNN documentée, donc non validée.

@@ -49,7 +49,7 @@ async function api(path,options={}){
   if(options.body && !(options.body instanceof FormData))headers['Content-Type']='application/json';
   const res=await fetch(path,{...options,headers,credentials:'same-origin',cache:'no-store',signal:controller.signal});
   if(!res.ok){let data;try{data=await res.json()}catch{};if(res.status===401 && !path.includes('/auth/login')){state.me=null;renderLogin()}
-    const error=typeof data?.detail==='string'?data.detail:`Erreur HTTP ${res.status}`;const err=new Error(error);err.status=res.status;throw err}
+  const error=typeof data?.detail==='string'?data.detail:(data?.detail?.message||`Erreur HTTP ${res.status}`);const err=new Error(error);err.status=res.status;err.currentRevision=data?.detail?.current_revision;throw err}
   // 204/205 (et corps vide) : aucune donnée à lire, même si l'en-tête annonce du JSON.
   if(res.status===204||res.status===205)return null;
   if(res.headers.get('content-type')?.includes('application/json')){if(typeof res.text!=='function')return await res.json();const text=await res.text();return text?JSON.parse(text):null}return res;

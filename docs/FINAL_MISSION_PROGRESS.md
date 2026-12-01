@@ -11,10 +11,18 @@
 
 | Lot | État | Commit | Preuves |
 |---|---|---|---|
-| Audit ciblé et décision d’architecture | En cours | — | ce document, `FINAL_TECHNICAL_DECISIONS.md` |
-| OCR hybride et validation Paddle | À exécuter | — | rapport hybride et artefacts de benchmark |
-| Synchronisation métier et concurrence | À exécuter | — | rapport de synchronisation, tests de régression |
-| Performance et sécurité | À exécuter | — | rapports mis à jour, mesures comparables |
-| Pré-recette et livraison | À exécuter | — | matrice, plan d’acceptation, SHA publié |
+| Audit ciblé et décision d’architecture | Terminé | `df02e92` | ce document, `FINAL_TECHNICAL_DECISIONS.md` |
+| OCR hybride et validation Paddle | Terminé sous condition | prochain commit | `FINAL_HYBRID_INTELLIGENCE_REPORT.md`, benchmark JSON |
+| Synchronisation métier et concurrence | Terminé pour la fiche | prochain commit | 409 stale revision, `FINAL_SYNCHRONIZATION_REPORT.md` |
+| Performance et sécurité | Baseline conservée | à rejouer après lot | rapports historiques, limite 100 utilisateurs maintenue |
+| Pré-recette et livraison | En cours | — | matrice, plan d’acceptation, SHA publié |
+
+## Résultats du lot intelligence/synchronisation
+
+- PaddleOCR réel : fixture 16/16 tokens, 2,708 s d’inférence CPU, RSS 972 MiB.
+- Tesseract : même fixture 16/16 tokens, 0,982 s, RSS 67 MiB.
+- PP-StructureV3 : initialisation réussie, inférence CPU bloquée par incompatibilité oneDNN documentée.
+- 28 tests ciblés Python verts ; syntaxe JS et compilation Python vertes.
+- La fiche commande protège maintenant les modifications simultanées par révision + verrou de ligne.
 
 Chaque lot sera commité séparément. Un résultat non exécuté restera explicitement marqué non testé ou bloqué.

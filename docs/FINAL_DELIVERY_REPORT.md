@@ -25,3 +25,5 @@ Versions réellement utilisées : Python 3.12.14, FastAPI 0.141.1, SQLAlchemy 2.
 Les résultats détaillés, limites, captures et procédures se trouvent dans les autres documents `FINAL_*`.
 
 Les preuves visuelles versionnées sont dans `docs/evidence/final-unified/`. Les secrets, bases jetables, rapports bruts volumineux et fichiers de recette ne sont pas inclus dans Git.
+
+Cette release candidate ajoute un plan hybride déterministe (`analysis.pipeline`), une validation réelle PaddleOCR dans un environnement séparé, un benchmark reproductible et une protection contre les écrasements concurrents de fiches commande. PP-StructureV3 reste expérimental bloqué par le runtime CPU observé.
