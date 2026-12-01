@@ -64,7 +64,9 @@ def test_landing_motion_assets_are_versioned_and_not_cached():
             assert response.status_code == 200
             assert response.headers['cache-control'] == 'no-store'
             assert response.headers['content-type'].split(';')[0] == ('text/javascript' if name.endswith('.js') else 'text/css')
-        assert 'class="hero-weave" aria-hidden="true"' in html
+        # Hero validé (option B1) : courbe et liseré cyan en SVG, plus de trame décorative.
+        assert 'class="hero-curve"' in html and 'class="hero-curve-line" pathLength="1"' in html
+        assert 'hero-weave' not in html
 
 
 def test_landing_premium_navigation_and_real_team_photo():
@@ -83,7 +85,7 @@ def test_landing_premium_navigation_and_real_team_photo():
             served = client.get(f'/assets/landing/savoir-faire/{name}')
             assert served.status_code == 200 and served.headers['content-type'].startswith('image/'), name
         assert 'Tailleur préparant une pièce de costume' in html
-        assert 'btn btn-primary hero-cta' in html
+        assert 'class="btn hero-cta" href="#espaces">Accéder au portail' in html
         css = client.get('/assets/landing/landing.css?v=landing-premium-1').text
         assert '--landing-serif' in css
         assert '.site-header {\n  position: sticky; top: 0; z-index: 50;\n  background: var(--navy);' in css
@@ -124,3 +126,28 @@ def test_landing_savoir_faire_figures_and_services():
         css = client.get('/assets/landing/landing.css?v=landing-premium-1').text
         assert 'prefers-reduced-motion: no-preference' in css and 'background-attachment: fixed' in css
         assert 'image-set(' in css and 'Source Serif 4' not in css   # police servie par tokens.css
+
+
+def test_landing_header_hero_and_portals_validated_options():
+    with TestClient(app) as client:
+        html = client.get('/').text
+        # En-tête deux niveaux (A1) : implantations, contact institutionnel, logo officiel, deux accès.
+        assert 'Villeneuve-d’Ascq · Casablanca' in html and 'mailto:contact@framatex.net' in html
+        assert '/assets/brand/logo-framatex-plaque-240.webp' in html and 'data-scrollspy' in html
+        assert 'class="access-btn access-btn-outline" href="/espace-client"' in html
+        assert 'class="access-btn access-btn-solid" href="/espace-framatex"' in html
+        # Hero : textes validés, photographie d'origine conservée et prioritaire.
+        for text in ('Vos commandes.', 'Vos documents.', 'Un seul espace.',
+                     'Le portail de suivi des commandes et des échanges documentaires de FRAMATEX.', 'Découvrir la solution'):
+            assert text in html
+        assert 'hero-textile-woman.jpg' in html and 'fetchpriority="high"' in html
+        # Deux cartes d'espace côte à côte, sans inclinaison 3D, icônes Phosphor locales.
+        assert html.count('<article class="portal portal-') == 2 and 'data-tilt' not in html
+        assert 'Gérez vos demandes et vos échanges documentaires.' in html
+        assert 'Pilotez les commandes et gérez le dossier jaune.' in html
+        for icon in ('briefcase', 'building-office', 'check-circle', 'arrow-right'):
+            assert f'landing-sprite.svg#ph-{icon}' in html
+        sprite = client.get('/assets/brand/icons/landing-sprite.svg')
+        assert sprite.status_code == 200 and 'id="ph-building-office"' in sprite.text
+        css = client.get('/assets/landing/landing.css?v=landing-premium-1').text
+        assert 'prefers-reduced-motion: reduce' in css and '.lp.is-ready .hero-line > span' in css

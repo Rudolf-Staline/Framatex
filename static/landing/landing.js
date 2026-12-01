@@ -43,9 +43,42 @@
   // Nombres en français (« 1 500 », espace fine insécable), pour les compteurs comme pour leur valeur finale.
   var formatCount = function (value) { return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f'); };
 
+  // Menu : section active (soulignement cyan) d'après la section visible au centre de l'écran.
+  (function scrollSpy() {
+    var links = Array.prototype.slice.call(document.querySelectorAll('[data-scrollspy] a[href^="#"]'));
+    var sections = links.map(function (a) { return document.getElementById(a.getAttribute('href').slice(1)); });
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var current = null;
+    var activate = function (id) {
+      if (id === current) return; current = id;
+      links.forEach(function (a) {
+        var on = a.getAttribute('href') === '#' + id;
+        a.classList.toggle('is-active', on);
+        if (on) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current');
+      });
+    };
+    var spy = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) { if (entry.isIntersecting) activate(entry.target.id); });
+    }, { rootMargin: '-45% 0px -50% 0px' });
+    sections.forEach(function (section) { if (section) spy.observe(section); });
+    window.addEventListener('scroll', function () { if (window.scrollY < 120) activate(null); }, { passive: true });
+  })();
+
+  // Transitions de fond entre sections : la teinte d'une section apparaît quand elle entre à l'écran.
+  (function sectionTones() {
+    var toned = Array.prototype.slice.call(document.querySelectorAll('[data-tone]'));
+    if (!toned.length) return;
+    if (!('IntersectionObserver' in window)) { toned.forEach(function (el) { el.classList.add('is-toned'); }); return; }
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) { if (entry.isIntersecting) { entry.target.classList.add('is-toned'); io.unobserve(entry.target); } });
+    }, { threshold: .18 });
+    toned.forEach(function (el) { io.observe(el); });
+  })();
+
   // Fonds photo (bandeau « FRAMATEX en chiffres ») chargés à l'approche seulement, avec ou sans animation.
   (function lazyBackgrounds() {
     var targets = Array.prototype.slice.call(document.querySelectorAll('[data-bg-lazy]'));
+    if (!targets.length) return;
     var ready = function (el) { el.classList.add('is-bg-ready'); };
     if (!('IntersectionObserver' in window)) { targets.forEach(ready); return; }
     var io = new IntersectionObserver(function (entries) {
@@ -104,12 +137,9 @@
       set(state.el, '--image-x', '0px'); set(state.el, '--image-y', '0px');
       state.el.classList.remove('is-tilting');
     }
-    if (hero) {
-      heroState.el = hero;
-      listen(hero, 'pointerenter', function (evt) { heroState.bounds = hero.getBoundingClientRect(); input(heroState, evt); }, { passive: true });
-      listen(hero, 'pointermove', function (evt) { input(heroState, evt); }, { passive: true });
-      listen(hero, 'pointerleave', function () { leave(heroState); }, { passive: true });
-    }
+    // Hero : plus d'inclinaison au pointeur (aucun texte incliné) ; seule la parallaxe au défilement
+    // (--hero-scroll) est conservée, appliquée à la photographie sur ordinateur par le CSS.
+    if (hero) heroState.el = hero;
     cardStates.forEach(function (state) {
       listen(state.el, 'pointerover', function (evt) {
         if (evt.target.closest('a,button,input,select,textarea')) calmInteractive(state);
