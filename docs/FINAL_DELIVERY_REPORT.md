@@ -4,7 +4,8 @@
 
 - Bilal : `feat/email-messaging-automation` à `f6ca75a90127cf2beee7226282693b98691b9084`.
 - Rudolf : `main` à `071bde2f181a1e250ab776dd6eb55f284e2a2e7c`.
-- Branche : `integration/final-unified-framatex`.
+- Branche de consolidation historique : `integration/final-unified-framatex`.
+- Branche livrée par cette mission : `integration/final-framatex-release-candidate`.
 - Merge d’intégration : `8afccb29b4a7505f566121127c0d1675b20ee204`.
 - Le SHA exact publié est celui renvoyé par `git rev-parse integration/final-unified-framatex`; il est aussi indiqué dans le compte rendu de la pull request.
 
@@ -27,3 +28,5 @@ Les résultats détaillés, limites, captures et procédures se trouvent dans le
 Les preuves visuelles versionnées sont dans `docs/evidence/final-unified/`. Les secrets, bases jetables, rapports bruts volumineux et fichiers de recette ne sont pas inclus dans Git.
 
 Cette release candidate ajoute un plan hybride déterministe (`analysis.pipeline`), une validation réelle PaddleOCR dans un environnement séparé, un benchmark reproductible et une protection contre les écrasements concurrents de fiches commande. PP-StructureV3 reste expérimental bloqué par le runtime CPU observé.
+
+La validation globale rejouée sur cette branche est de 310 tests Python, 23/23 suites JavaScript et 139/139 contrôles Chromium/API en 277 secondes. La charge candidate a également été rejouée à 10/25/50/100 utilisateurs ; le détail et les limites confirmées figurent dans `FINAL_PERFORMANCE_REPORT.md`. Les captures et rapports JSON de ce run sont dans `docs/evidence/final-release-candidate/`.

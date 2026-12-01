@@ -6,7 +6,7 @@ Date : 30 novembre 2026. Toutes les données étaient fictives et toutes les bas
 
 | Suite | Résultat |
 |---|---:|
-| Python `pytest tests` | **305 réussis**, 0 échec |
+| Python `pytest tests` | **310 réussis**, 0 échec |
 | JavaScript (23 fichiers CJS + syntaxe de tous les scripts) | **23/23**, 0 échec |
 | Migration neuve / Bilal 0023 / Rudolf 0023 | **3/3**, tête `0024`, ligne sentinelle conservée |
 | Recette globale API + Chromium | **139/139** |
@@ -38,3 +38,4 @@ Les captures retenues sont dans `docs/evidence/final-unified/`. Chromium 154 a r
 - Benchmark hybride sur fixture isolé : Tesseract et PaddleOCR **16/16 tokens**, champs quantité/montant/client retrouvés ; 28 tests Python ciblés verts.
 - Concurrence fiche commande : révision obsolète refusée en **409**, sans écrasement silencieux.
 - PP-StructureV3 : initialisation réelle réussie ; inférence CPU bloquée par incompatibilité oneDNN documentée, donc non validée.
+- Release candidate Chromium/API : **139/139**, 277 s, mêmes clics, saisies, dépôts, parcours Client A/B, responsive 1920/1440/1024/820/390 et résilience 401/403/404/500.
