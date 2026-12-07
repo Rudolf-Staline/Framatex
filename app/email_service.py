@@ -10,7 +10,7 @@ import json
 import os
 import re
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from email.utils import parseaddr
 
@@ -296,7 +296,7 @@ def create_message(db: Session, *, idempotency_key: str, to: list[str], cc: list
                    event_key: str | None = None, attachment_versions: list[DocumentVersion] | None = None,
                    mode: str | None = None) -> OutgoingEmail:
     settings = email_settings()
-    to, cc, bcc = validate_recipients(to, cc, bcc, settings)
+    to, cc, bcc = validate_recipients(to, cc, bcc, replace(settings, mode=mode or settings.mode))
     subject = subject.strip()
     text_body = text_body.strip()
     if not subject or len(subject) > 300 or any(c in subject for c in "\r\n"):
