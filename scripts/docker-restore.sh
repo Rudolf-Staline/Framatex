@@ -9,9 +9,18 @@ export FRAMATEX_ENV_FILE="${3:?Provide a new private env file}"
 [[ "$project" =~ ^framatex-restore-[a-z0-9][a-z0-9_-]*$ ]] || { echo "Use framatex-restore-... as a new project"; exit 1; }
 [[ -f "$FRAMATEX_ENV_FILE" ]] || exit 1
 # The restored database may contain pending real customer messages.
-grep -qx 'FRAMATEX_EMAIL_MODE=simulation' "$FRAMATEX_ENV_FILE"
-grep -qx 'FRAMATEX_EMAIL_AUTOMATION_ENABLED=0' "$FRAMATEX_ENV_FILE"
-grep -qx 'FRAMATEX_EMAIL_WORKER_ENABLED=0' "$FRAMATEX_ENV_FILE"
+python3 - "$FRAMATEX_ENV_FILE" <<'PY'
+import sys
+from pathlib import Path
+values = {}
+for line in Path(sys.argv[1]).read_text().splitlines():
+    key, sep, value = line.partition("=")
+    if sep and not key.lstrip().startswith("#"):
+        values[key.strip()] = value.strip()
+for key, required in {"FRAMATEX_EMAIL_MODE":"simulation", "FRAMATEX_EMAIL_AUTOMATION_ENABLED":"0", "FRAMATEX_EMAIL_WORKER_ENABLED":"0"}.items():
+    if values.get(key) != required:
+        raise SystemExit("Unsafe restore configuration: " + key)
+PY
 archive="$(cd "$archive" && pwd)"
 (cd "$archive" && sha256sum -c SHA256SUMS)
 python3 - "$archive/documents.tar.gz" <<'PY'
