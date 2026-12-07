@@ -748,6 +748,56 @@ body[aria-busy="true"] .content { cursor: progress; }
 .fx-pro .dash-filters .dj-chip:focus-visible {
   outline: 2px solid #0f5294; outline-offset: 3px;
 }
+/* A distinct colour surface for each folder, not just a dot. */
+.fx-pro .dash-filters .dj-chip[data-dash-filter="all"] {
+  --chip-bg: #eaf2fa; --chip-border: #b7cee3; --chip-ink: #124674;
+  --chip-accent: #0f5294; --chip-hover: #dbeaf7; --chip-count: #d1e3f4;
+}
+.fx-pro .dash-filters .dj-chip[data-dash-filter="jaune"] {
+  --chip-bg: #fff3c7; --chip-border: #e9ce72; --chip-ink: #6d4c00;
+  --chip-accent: #946a00; --chip-hover: #ffe79e; --chip-count: #f4db89;
+}
+.fx-pro .dash-filters .dj-chip[data-dash-filter="rose"] {
+  --chip-bg: #fce5ef; --chip-border: #e6b4cc; --chip-ink: #85355c;
+  --chip-accent: #aa4072; --chip-hover: #f9d3e4; --chip-count: #f1c4d9;
+}
+.fx-pro .dash-filters .dj-chip[data-dash-filter="bleu"] {
+  --chip-bg: #e0effc; --chip-border: #a9cdec; --chip-ink: #164e83;
+  --chip-accent: #236eaf; --chip-hover: #cde5fa; --chip-count: #bcdcf5;
+}
+.fx-pro .dash-filters .dj-chip[data-dash-filter="vert"] {
+  --chip-bg: #e2f3e5; --chip-border: #aaceb0; --chip-ink: #275d36;
+  --chip-accent: #347548; --chip-hover: #cce9d3; --chip-count: #bce0c5;
+}
+.fx-pro .dash-filters .dj-chip[data-dash-filter] {
+  background: var(--chip-bg, #fff);
+  border-color: var(--chip-border, #dce4ec);
+  color: var(--chip-ink, #39485a);
+}
+.fx-pro .dash-filters .dj-chip[data-dash-filter]:hover {
+  background: var(--chip-hover, #f5f8fb);
+  border-color: var(--chip-accent, #0f5294);
+  color: var(--chip-ink, #39485a);
+}
+.fx-pro .dash-filters .dj-chip[data-dash-filter][aria-pressed="true"] {
+  background: var(--chip-accent, #0f5294);
+  border-color: var(--chip-accent, #0f5294);
+  color: #fff;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--chip-accent, #0f5294);
+}
+.fx-pro .dash-filters .dj-chip[data-dash-filter] .dj-badge {
+  background: var(--chip-count, #edf1f5);
+  color: var(--chip-ink, #39485a);
+}
+.fx-pro .dash-filters .dj-chip[data-dash-filter][aria-pressed="true"] .dj-badge {
+  background: #fff; color: var(--chip-ink, #39485a);
+}
+.fx-pro .dash-filters .dj-chip[data-dash-filter][aria-pressed="true"] .dj-dot {
+  box-shadow: 0 0 0 1px #fff;
+}
+.fx-pro .dash-filters .dj-chip[data-dash-filter]:focus-visible {
+  outline-color: var(--chip-accent, #0f5294); outline-offset: 5px;
+}
 @media (max-width: 600px) {
   .fx-pro .dash-filters { gap: 6px; }
   .fx-pro .dash-filters .dj-chip { min-height: 40px; padding: 8px 10px; }
