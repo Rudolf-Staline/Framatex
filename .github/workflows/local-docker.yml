@@ -20,3 +20,40 @@ jobs:
           python -m pytest --noconftest -q tests/test_gmail_api.py
       - name: Build and start isolated local stack
         run: bash scripts/docker-smoke.sh
+
+  chatbot-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: framatex
+          POSTGRES_PASSWORD: isolated-test-only
+          POSTGRES_DB: framatex_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U framatex -d framatex_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgresql+psycopg://framatex@127.0.0.1:5432/framatex_test
+      PGPASSWORD: isolated-test-only
+      FRAMATEX_STORAGE_BACKEND: local
+      FRAMATEX_ASSIST_GEMINI_ENABLED: "0"
+      FRAMATEX_EMAIL_MODE: simulation
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check JavaScript syntax
+        run: |
+          node --check static/app.js
+          node --check static/assistant.js
+      - name: Install application and test dependencies
+        run: python -m pip install -r requirements.txt httpx pytest
+      - name: Verify local greeting, exact count and list
+        run: python -m pytest -q tests/test_assistant_chat.py::test_business_greeting_and_exact_count_do_not_call_llm
