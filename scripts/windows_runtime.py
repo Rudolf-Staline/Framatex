@@ -28,6 +28,14 @@ from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST = '127.0.0.1'
+
+
+def bind_host():
+    host = os.getenv('FRAMATEX_BIND_HOST', HOST).strip()
+    if host not in {'127.0.0.1', '0.0.0.0'}:
+        raise ValueError('FRAMATEX_BIND_HOST doit valoir 127.0.0.1 ou 0.0.0.0 (LAN explicite).')
+    return host
+
 CHECKPOINTS = (0, 2, 10, 30, 60)
 HEADERS = {'X-Framatex-Request': '1'}
 SCRIPT = Path(__file__).resolve()
@@ -216,7 +224,7 @@ def reserve_port(port):
         else:
             # Linux TIME_WAIT reuse; an existing LISTEN socket still excludes us.
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        sock.bind((HOST, port))
+        sock.bind((bind_host(), port))
         sock.listen(128)
         return sock
     except OSError:
@@ -345,7 +353,7 @@ def run_worker(handshake):
     sock = socket.fromshare(base64.b64decode(payload['socket'])) if os.name == 'nt' else socket.socket(fileno=payload['fd'])
     sys.path.insert(0, str(ROOT))
     import uvicorn
-    config = uvicorn.Config('app.main:app', host=HOST, port=sock.getsockname()[1], reload=False, log_level='info')
+    config = uvicorn.Config('app.main:app', host=sock.getsockname()[0], port=sock.getsockname()[1], reload=False, log_level='info')
     try:
         uvicorn.Server(config).run(sockets=[sock])
     finally:
@@ -552,7 +560,9 @@ def supervise(port=8000, demo_email=None, no_browser=False, check_only=False):
         base = f'http://{HOST}:{port}'
         emit(f'PORT CHOISI : {port} — URL UNIQUE : {base}/')
         server, job, worker_pid, out, err = start_worker(reserved, runtime_id, logs)
-        report.update(host=HOST, port=port, url=base + '/', pid=worker_pid, supervisor_pid=os.getpid(), process_pid=server.pid,
+        if bind_host() == '0.0.0.0':
+            emit('Mode LAN : utiliser l’adresse IP privée du serveur sur les autres postes. Restreindre le pare-feu au réseau privé ; ne pas exposer ce port à Internet.')
+        report.update(host=bind_host(), port=port, url=base + '/', pid=worker_pid, supervisor_pid=os.getpid(), process_pid=server.pid,
                       stdout=str(out), stderr=str(err))
         deadline = time.monotonic() + 90
         with httpx.Client(timeout=3, trust_env=False) as client:

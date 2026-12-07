@@ -48,6 +48,8 @@ class EmbeddingService:
 def configured() -> EmbeddingService | None:
     url = os.getenv("FRAMATEX_DOCUMENT_EMBEDDINGS_URL", "").strip().rstrip("/")
     model = os.getenv("FRAMATEX_DOCUMENT_EMBEDDINGS_MODEL", "bge-m3").strip()
+    if os.getenv("FRAMATEX_ON_PREMISES") == "1" and url not in {"", "http://ollama:11434", "http://127.0.0.1:11434"}:
+        return None
     if url and 1 <= len(model) <= 160:
         return EmbeddingService(url, model)
     return None

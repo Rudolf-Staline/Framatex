@@ -109,15 +109,58 @@ class GeminiUnavailable(Exception):
     """A usable answer was not received."""
 
 
+def provider() -> str:
+    """Explicit provider selection; never fall back from local inference to cloud."""
+    chosen = os.getenv("FRAMATEX_ASSIST_PROVIDER", "").strip().lower()
+    if chosen == "ollama":
+        return "ollama" if os.getenv("FRAMATEX_OLLAMA_MODEL", "").strip() else "local"
+    if chosen not in {"", "gemini"}:
+        return "local"
+    return "gemini" if os.getenv("FRAMATEX_ASSIST_GEMINI_ENABLED", "0") == "1" and bool(
+        os.getenv("GEMINI_API_KEY", "").strip()) else "local"
+
+
 def enabled() -> bool:
-    return os.getenv("FRAMATEX_ASSIST_GEMINI_ENABLED", "0") == "1" and bool(
-        os.getenv("GEMINI_API_KEY", "").strip()
-    )
+    return provider() != "local"
+
+
+def provider_label() -> str:
+    return "Ollama local" if provider() == "ollama" else "Gemini"
+
+
+def _generate_ollama(payload, instructions, schema, max_tokens):
+    model = os.getenv("FRAMATEX_OLLAMA_MODEL", "").strip()
+    if not model or "cloud" in model.lower():
+        raise GeminiUnavailable()
+    try:
+        port = int(os.getenv("FRAMATEX_OLLAMA_PORT", "11434"))
+        if not 1 <= port <= 65535:
+            raise ValueError("invalid port")
+        timeout = max(5, min(180, int(os.getenv("FRAMATEX_OLLAMA_TIMEOUT_SECONDS", "60"))))
+        host = os.getenv("FRAMATEX_OLLAMA_HOST", "127.0.0.1").strip()
+        if host not in {"127.0.0.1", "ollama"}:
+            raise ValueError("Ollama host must be local or the private Compose service")
+        response = httpx.post(f"http://{host}:{port}/api/chat", json={
+            "model": model,
+            "messages": [{"role": "system", "content": instructions},
+                         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
+            "format": schema.model_json_schema(), "stream": False,
+            "options": {"temperature": 0, "num_predict": max_tokens},
+        }, timeout=httpx.Timeout(timeout, connect=3), trust_env=False, follow_redirects=False)
+        response.raise_for_status()
+        result = response.json()
+        if result.get("done_reason") == "length" or not result.get("done"):
+            raise ValueError("incomplete local response")
+        return schema.model_validate_json(result["message"]["content"])
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        logger.warning("Ollama local unavailable (type=%s)", type(exc).__name__)
+        raise GeminiUnavailable() from None
 
 
 def document_enabled() -> bool:
     """Document analysis has an independent opt-in and transmission gate."""
-    return (os.getenv("FRAMATEX_DOCUMENT_GEMINI_ENABLED", "0") == "1"
+    return (os.getenv("FRAMATEX_ASSIST_PROVIDER", "").strip().lower() not in {"ollama", "local"}
+            and os.getenv("FRAMATEX_DOCUMENT_GEMINI_ENABLED", "0") == "1"
             and os.getenv("FRAMATEX_DOCUMENT_GEMINI_ALLOW_TRANSMISSION", "0") == "1"
             and bool(os.getenv("GEMINI_API_KEY", "").strip()))
 
@@ -197,6 +240,11 @@ def _generate(payload, instructions, schema, max_tokens):
     if not _slots.acquire(blocking=False):
         raise GeminiUnavailable()
     try:
+        chosen = provider()
+        if chosen == "ollama":
+            return _generate_ollama(payload, instructions, schema, max_tokens)
+        if chosen != "gemini":
+            raise GeminiUnavailable()
         key = os.environ["GEMINI_API_KEY"].strip()
         model = os.getenv("FRAMATEX_GEMINI_MODEL", "").strip() or DEFAULT_MODEL
         thinking = (

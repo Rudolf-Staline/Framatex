@@ -194,6 +194,7 @@ def main():
     count = 0
     while True:
         try:
+            Path("/tmp/framatex-ocr-heartbeat" if os.name != "nt" else str(DATA_DIR / "ocr-heartbeat")).touch()
             job = claim()
             if job:
                 process(job, args.ocr, service)

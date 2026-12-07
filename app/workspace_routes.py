@@ -106,8 +106,8 @@ def assistant_status(user: User = Depends(get_current_user), db: Session = Depen
     from . import assistant_gemini
     active = assistant_gemini.enabled()
     return {
-        "chatbot": {"provider": "gemini" if active else "local", "status": "active" if active else "fallback_local"},
-        "navigation": {"provider": "gemini" if active else "local", "status": "active" if active else "fallback_local"},
+        "chatbot": {"provider": assistant_gemini.provider() if active else "local", "status": "active" if active else "fallback_local"},
+        "navigation": {"provider": assistant_gemini.provider() if active else "local", "status": "active" if active else "fallback_local"},
         "document_review": {"provider": "gemini_multimodal" if assistant_gemini.document_enabled() else "local",
                             "status": "active" if assistant_gemini.document_enabled() else "fallback_local"},
         "notice": "Les résultats locaux restent disponibles et les données sont filtrées par habilitation.",
@@ -289,10 +289,10 @@ def guide(payload: GuideRequest, user: User = Depends(get_current_user), db: Ses
                 if intent.area == "memory" and can(user, "launch.read"):
                     return {"title": "Mémoire métier", "answer": "Ouvrez Mémoire métier pour consulter les retours d’expérience et les fiches partenaires.",
                             "destination": "experience", "launch_id": None, "area": None, "folder": None,
-                            "requires_human_action": True, "source": "Guide de navigation · Gemini + route vérifiée"}
+                            "requires_human_action": True, "source": f"FAQ · {assistant_gemini.provider_label()} + route vérifiée"}
                 hits = [g for g in GUIDES if g[0] == intent.area]
                 navigation_folder = intent.folder
-                navigation_source = "Guide de navigation · Gemini + route vérifiée"
+                navigation_source = f"FAQ · {assistant_gemini.provider_label()} + route vérifiée"
         except Exception:
             # L'indisponibilité d'un fournisseur ne doit pas dégrader l'aide locale.
             hits = []
