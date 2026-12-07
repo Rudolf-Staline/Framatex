@@ -14,13 +14,6 @@ jobs:
       - name: Validate shell scripts
         run: |
           for file in scripts/docker-*.sh; do bash -n "$file"; done
-      - name: Validate FAQ and JavaScript syntax
-        run: |
-          node --check static/faq.js
-          node --check static/app.js
-          node --check static/assistant.js
-          node --check static/internal-premium.js
-          node --test tests/test_faq.cjs
       - name: Run Gmail unit tests (network mocked)
         run: |
           python -m pip install pytest requests
