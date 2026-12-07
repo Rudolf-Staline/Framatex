@@ -160,7 +160,7 @@ async function askGuide(question, area='assistant'){
   else if(miniResult)miniResult.querySelector('.assistant-bubble').textContent=err.message||'Réponse indisponible.';
  }finally{
   if(isMain)assistantBusy.delete(assistantThread);
-  if(form)form.dataset.busy='0';if(input)input.disabled=false;if(submit)submit.disabled=false;
+  if(!isMain||assistantThreads[view]===assistantThread){if(form)form.dataset.busy='0';if(input)input.disabled=false;if(submit)submit.disabled=false;}
   if(isMain&&state.view===view&&assistantThreads[view]===assistantThread&&generation===assistantGeneration){
    const current=app.querySelector('#assistant-form');
    if(current){current.dataset.busy='0';current.querySelector('textarea').disabled=false;current.querySelector('button[type="submit"]').disabled=false;}
