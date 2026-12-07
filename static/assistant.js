@@ -15,6 +15,7 @@ const FRAMAT_BUSINESS_QUICK = [
  ['Quelles sont les anomalies et les priorités ?', 'Analyser les priorités','activity'],
 ];
 const assistantThreads = {assistant: [], chatbot: []};
+const assistantBusy = new WeakSet();
 let assistantContextLaunch = null;
 let guideContextLaunch = null;
 let assistantConversation = null;
@@ -115,11 +116,18 @@ async function askGuide(question, area='assistant'){
  const generation=assistantGeneration;
  const input=app.querySelector(isMain?'#assistant-question':'#rail-question');
  const form=app.querySelector(isMain?'#assistant-form':'#rail-form');
- if(form?.dataset.busy==='1')return;
+ if(form?.dataset.busy==='1'||(isMain&&assistantBusy.has(assistantThread)))return;
+ if(isMain)assistantBusy.add(assistantThread);
  if(form)form.dataset.busy='1';if(input)input.disabled=true;
  const submit=form?.querySelector('button[type="submit"]');if(submit)submit.disabled=true;
  let miniResult=null;
- if(isMain){assistantThread.push({kind:'user',text:q});paintAssistantThread()}
+ let pending=null;
+ if(isMain){
+  pending={kind:'bot',text:business?'Recherche dans les données Framatex…':'Recherche de la procédure…'};
+  assistantThread.push({kind:'user',text:q},pending);
+  if(input)input.value='';
+  paintAssistantThread();
+ }
  else {
   const panel=app.querySelector('#inline-chat');if(panel){
    panel.insertAdjacentHTML('beforeend',guideMessage('user',q));
@@ -137,7 +145,7 @@ async function askGuide(question, area='assistant'){
    assistantContextLaunch=null;assistantConversation=response.conversation;
   }
   if(isMain){
-   assistantThread.push({kind:'bot',text:response.answer,response});
+   Object.assign(pending,{kind:'bot',text:response.answer,response});
    if(state.view===view)paintAssistantThread(true);
   }
   else if(miniResult){
@@ -148,11 +156,16 @@ async function askGuide(question, area='assistant'){
   }
  }catch(err){
   if(generation!==assistantGeneration||!state.me||err.cancelled||(isMain&&assistantThreads[view]!==assistantThread))return;
-  if(isMain){assistantThread.push({kind:'bot',text:'Impossible de traiter cette question pour le moment. '+(err.message||'')});if(state.view===view)paintAssistantThread()}
+  if(isMain){Object.assign(pending,{kind:'bot',text:err.timeout?'Le modèle local met trop de temps à répondre. Réessayez ou précisez votre question.':'Impossible de traiter cette question pour le moment. '+(err.message||'')});if(state.view===view)paintAssistantThread()}
   else if(miniResult)miniResult.querySelector('.assistant-bubble').textContent=err.message||'Réponse indisponible.';
  }finally{
+  if(isMain)assistantBusy.delete(assistantThread);
   if(form)form.dataset.busy='0';if(input)input.disabled=false;if(submit)submit.disabled=false;
-  if(input?.isConnected){input.value='';input.focus({preventScroll:true})}
+  if(isMain&&state.view===view&&assistantThreads[view]===assistantThread&&generation===assistantGeneration){
+   const current=app.querySelector('#assistant-form');
+   if(current){current.dataset.busy='0';current.querySelector('textarea').disabled=false;current.querySelector('button[type="submit"]').disabled=false;}
+  }
+  if(input?.isConnected&&generation===assistantGeneration&&(!isMain||assistantThreads[view]===assistantThread)){if(!isMain)input.value='';input.focus({preventScroll:true})}
  }
 }
 function bindInlineAssistant(){
@@ -188,6 +201,7 @@ async function renderAssistantPage(business){
  paintAssistantThread();
  const form=app.querySelector('#assistant-form');
  const input=app.querySelector('#assistant-question');
+ if(assistantBusy.has(assistantThreads[view])){form.dataset.busy='1';input.disabled=true;form.querySelector('button[type="submit"]').disabled=true;}
  const updateScope=()=>{
   const scope=app.querySelector('#assistant-scope');if(!scope)return;
   const launch=recent.find(l=>l.id===assistantContextLaunch);
@@ -203,6 +217,7 @@ async function renderAssistantPage(business){
   assistantThreads[view]=[];
   if(business){assistantConversation=null;assistantContextLaunch=null}
   else guideContextLaunch=null;
+  form.dataset.busy='0';input.disabled=false;form.querySelector('button[type="submit"]').disabled=false;input.value='';
   updateScope();paintAssistantThread();input.focus();
  });
  app.querySelectorAll('[data-assistant-launch]').forEach(b=>b.addEventListener('click',()=>{
