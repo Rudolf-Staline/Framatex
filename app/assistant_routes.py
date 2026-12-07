@@ -16,7 +16,7 @@ from pydantic import ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from . import assistant_gemini, document_embeddings
-from .business_chat_queries import execute_order_query
+from .business_chat_queries import OrderQuery, execute_order_query
 from .assistant_service import (
     Conversation, Retrieval, _ALL, _COLLECTIVE_PROBLEMS, _COMPARE, document_terms, fold, partner_directory, retrieve,
 )
@@ -80,9 +80,21 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
     if not launch_id and len(context.launches) == 1:
         launch_id = context.launches[0]
     question = payload.question
+    normalized = re.sub(r"[^\w\s]", " ", fold(question)).strip()
+    normalized = " ".join(normalized.split())
+    # A greeting is not a business query: respond immediately, even if the model is cold.
+    if business_only and normalized in {"salut", "bonjour", "bonsoir", "hello", "coucou", "merci", "merci beaucoup"}:
+        return {"title": "Chatbot métier", "answer": "Bonjour ! Comment puis-je vous aider ? Vous pouvez me poser une question sur vos commandes, vos documents ou vos retours d’expérience." if not normalized.startswith("merci") else "Avec plaisir. Je reste disponible pour vos questions métier.",
+                "mode": "local", "citations": [], "conversation": write_context(context, user_id, session_id),
+                "interpretation": "local"}
+    # Exact, unambiguous requests do not need model inference. Preserve filters for all other requests.
+    simple_plan = None
+    if business_only and normalized in {"liste les commandes consultables", "liste les commandes", "liste des commandes", "affiche les commandes", "montre les commandes", "combien de commandes", "nombre de commandes", "combien de commandes consultables", "nombre de commandes consultables"}:
+        simple_plan = OrderQuery(operation="count" if normalized.startswith(("combien", "nombre")) else "list")
+    local_quick = normalized in {"quelles pieces manquent pour cette commande", "quels retours d experience avons nous sur cette commande", "quelles sont les anomalies et les priorites"}
     intent = None
     interpreted = False
-    if business_only and assistant_gemini.enabled() and allow_generation(user_id):
+    if business_only and simple_plan is None and not local_quick and assistant_gemini.enabled() and allow_generation(user_id):
         # Do not hold a database connection during the remote request.
         db.commit()
         try:
@@ -94,7 +106,7 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
     directory = re.search(r"\b(?:list\w*|affich\w*|montr\w*)\b\s*(?:[- ]?moi\s+)?(?:(?:les|des|nos|mes)\s+)?\b(partenaires?|fournisseurs?|ateliers?|clients?)\b",
                           fold(question)) if business_only else None
     collective_history = _COLLECTIVE_PROBLEMS.search(fold(question))
-    order_plan = intent.order_query if intent and intent.action == "order_query" else None
+    order_plan = simple_plan or (intent.order_query if intent and intent.action == "order_query" else None)
     if business_only and _ORDER_COUNT.search(fold(question)) and (
         not order_plan or order_plan.operation != "count" or collective_history
     ):
@@ -129,7 +141,7 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
                     "interpretation": assistant_gemini.provider() if interpreted else "local"}
         if business_only:
             return {"title": "Chatbot métier",
-                    "answer": "Posez une question sur une commande, ses documents ou la mémoire métier. Pour une procédure, ouvrez l’assistant de prise en main.",
+                    "answer": "Posez une question sur une commande, ses documents ou la mémoire métier. Pour une procédure, ouvrez la FAQ.",
                     "mode": "business_help", "destination": "assistant", "citations": [], "conversation": token}
         return {**guide(GuideRequest(question=payload.question[:500], launch_id=launch_id), user, db),
                 "mode": "guide", "citations": [], "conversation": token}
