@@ -1,5 +1,7 @@
 # Guide de déploiement FRAMATEX — serveur local
 
+**Déploiement définitif : [Docker Compose](DOCKER_LOCAL_DEPLOYMENT.md).** Les instructions Windows natives ci-dessous restent destinées aux installations existantes en transition.
+
 Le déploiement cible est un serveur local dans le réseau de l'entreprise. Le
 stockage documentaire, PostgreSQL, les workers et l'inférence IA restent sur
 ce serveur. Les anciens modes d'hébergement sont conservés uniquement pour
