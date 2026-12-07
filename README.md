@@ -1,5 +1,7 @@
 # FRAMATEX — plateforme unifiée du Dossier Jaune
 
+> **Cible de déploiement : serveur local FRAMATEX.** PostgreSQL, stockage, web, workers et Ollama restent sur le serveur de l'entreprise. Le cloud n'est plus une cible de livraison. Suivre le [guide de déploiement local](docs/FINAL_DEPLOYMENT_GUIDE.md) et le [dépannage mail](docs/EMAIL_TROUBLESHOOTING.md).
+
 > **Branche finale unifiée.** Cette version réunit le socle documentaire, la mémoire métier proactive,
 > les notifications et l’outbox email de Bilal avec le chatbot borné, les citations et le worker OCR
 > de Rudolf. PostgreSQL 17 reste obligatoire; Gemini, PaddleOCR et Supabase sont facultatifs.
