@@ -278,6 +278,10 @@ def process_one(email_id: str, worker_id: str):
             recipients = to + cc + bcc
             snapshot = {"mode": row.mode, "from": row.from_address, "recipients": recipients,
                         "provider": row.provider or settings.provider}
+        if snapshot["mode"] != "simulation" and (snapshot["provider"] != settings.provider or snapshot["from"].lower() != settings.from_address.lower()):
+            _record_result(email_id, worker_id, outcome="suspended", code="sender_configuration_changed",
+                           detail="Expéditeur ou fournisseur modifié depuis la mise en file : vérifier le message avant renvoi.")
+            return
         if snapshot["mode"] == "simulation":
             _record_result(email_id, worker_id, outcome="simulation", accepted=recipients); return
         if snapshot["provider"] == "gmail_api":
