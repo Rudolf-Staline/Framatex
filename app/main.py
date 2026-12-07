@@ -210,8 +210,9 @@ def doc_out(d: Document):
 
 
 class LoginPayload(BaseModel):
-    email: str
-    password: str
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=256)
+    otp: str = Field(default="", max_length=16)
 
 class LaunchPayload(BaseModel):
     name: str = Field(min_length=2, max_length=180)
@@ -272,10 +273,16 @@ def login(payload: LoginPayload, response: Response, request: Request, db: Sessi
     key = login_limit_key(ip, payload.email)
     if not login_attempt_allowed(key):
         raise HTTPException(429, "Trop de tentatives : réessayez dans quelques minutes")
-    user = db.scalar(select(User).where(User.email == payload.email.strip().lower()))
+    user = db.scalar(select(User).where(User.email == payload.email.strip().lower()).with_for_update())
     if not user or not user.active or not check_password(user.password_hash, payload.password):
         record_login_failure(key)
         raise HTTPException(401, "Identifiants incorrects")
+    from .admin_mfa import locked_record, verify
+    factor = locked_record(db, user.id)
+    if factor is not None:
+        if not payload.otp:
+            raise HTTPException(400, "Saisissez le code de votre application d’authentification.")
+        verify(db, factor, payload.otp)
     clear_login_failures(key)
     response.set_cookie(COOKIE, make_token(user.id), max_age=8*3600, httponly=True, secure=os.getenv("FRAMATEX_COOKIE_SECURE") == "1", samesite="strict", path="/")
     audit(db, user, "session.login", "user", user.id)
@@ -993,6 +1000,8 @@ app.include_router(document_deletion_router)
 # Collaborateurs et habilitations par commande / sous-dossier (0013_access_management).
 from .access_admin_routes import router as access_admin_router
 app.include_router(access_admin_router)
+from .admin_mfa_routes import router as admin_mfa_router
+app.include_router(admin_mfa_router)
 
 # Le contrôle global de portée est effectué dans request_header_guard, avant
 # le dispatch FastAPI. Aucun routeur historique ne peut l'éviter.
