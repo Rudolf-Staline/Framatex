@@ -28,7 +28,7 @@ function assistantQuickButtons(business){
  return (business?FRAMAT_BUSINESS_QUICK:FRAMAT_GUIDE_QUICK).map(([question,label,ico])=>`<button type="button" class="assistant-quick-chip" data-assistant-question="${e(question)}">${icon(ico)} ${e(label)}</button>`).join('');
 }
 function guideNavigation(response){
- return response?.destination?`<button class="assistant-followup" type="button" data-guide-destination>${icon('folder')} ${response.destination==='assistant'?'Ouvrir l’assistant de prise en main':'Ouvrir la rubrique'} ${icon('arrow')}</button>`:'';
+ return response?.destination?`<button class="assistant-followup" type="button" data-guide-destination>${icon('folder')} ${response.destination==='assistant'?'Ouvrir la FAQ':'Ouvrir la rubrique'} ${icon('arrow')}</button>`:'';
 }
 const ASSISTANT_BADGES=Object.freeze({
  missing:'Manquant',pending_validation:'À valider',to_verify:'À vérifier',incompatible:'Incompatible',
@@ -160,7 +160,7 @@ function bindInlineAssistant(){
  form?.addEventListener('submit',ev=>{ev.preventDefault();askGuide(form.querySelector('input')?.value,'rail')});
  app.querySelectorAll('[data-rail-question]').forEach(b=>b.addEventListener('click',()=>askGuide(b.dataset.railQuestion,'rail')));
 }
-async function assistantPage(){return renderAssistantPage(false)}
+async function assistantPage(){return faqPage()}
 async function chatbotPage(){return renderAssistantPage(true)}
 async function renderAssistantPage(business){
  const view=business?'chatbot':'assistant';
@@ -184,7 +184,7 @@ async function renderAssistantPage(business){
  <div class="assistant-composer-sticky"><div class="assistant-quick">${assistantQuickButtons(business)}</div>
  <form id="assistant-form" class="assistant-chat-form"><label for="assistant-question" class="sr-only">Votre question</label>${icon('file')}<textarea id="assistant-question" rows="2" autocomplete="off" maxlength="${business?1000:500}" minlength="2" required placeholder="Écrivez votre question…"></textarea><button type="submit" aria-label="Envoyer">${icon('arrow')}</button></form></div></div>
  <aside class="assistant-context"><section class="assistant-context-card"><h3>${business?'Dossiers récents':'Accès rapides'}</h3>${details}</section>
- <section class="assistant-context-card"><p>${business?'Vous cherchez comment utiliser une fonction ?':'Vous cherchez une réponse sur une commande ou un partenaire ?'}</p><button class="secondary" data-view="${business?'assistant':'chatbot'}">${business?'Assistant de prise en main':'Chatbot métier'}</button></section></aside></div>`,title);
+ <section class="assistant-context-card"><p>${business?'Vous cherchez comment utiliser une fonction ?':'Vous cherchez une réponse sur une commande ou un partenaire ?'}</p><button class="secondary" data-view="${business?'assistant':'chatbot'}">${business?'FAQ':'Chatbot métier'}</button></section></aside></div>`,title);
  paintAssistantThread();
  const form=app.querySelector('#assistant-form');
  const input=app.querySelector('#assistant-question');
