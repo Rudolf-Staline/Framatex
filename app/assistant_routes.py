@@ -126,7 +126,7 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
         if result.clarification:
             return {"title": "Framatex Assist", "answer": result.clarification, "mode": "clarification",
                     "citations": [], "context_launch_id": None, "conversation": token,
-                    "interpretation": "gemini" if interpreted else "local"}
+                    "interpretation": assistant_gemini.provider() if interpreted else "local"}
         if business_only:
             return {"title": "Chatbot métier",
                     "answer": "Posez une question sur une commande, ses documents ou la mémoire métier. Pour une procédure, ouvrez l’assistant de prise en main.",
@@ -157,7 +157,7 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
     mode = "local"
     complex_question = _ALL.search(fold(payload.question)) or _COMPARE.search(fold(payload.question))
     rank_with_gemini = not business_only or (interpreted and complex_question
-                                             and os.getenv("FRAMATEX_BUSINESS_GEMINI_RANKING") == "1")
+                                             and (os.getenv("FRAMATEX_BUSINESS_LLM_RANKING") == "1" or os.getenv("FRAMATEX_BUSINESS_GEMINI_RANKING") == "1"))
     if candidates and rank_with_gemini and assistant_gemini.enabled() and allow_generation(user_id):
         db.close()
         try:
@@ -165,9 +165,9 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
             allowed = {item["id"] for item in candidates}
             if response.citations and all(identifier in allowed for identifier in response.citations):
                 rank = {identifier: i for i, identifier in enumerate(dict.fromkeys(response.citations))}
-                source, mode = "Gemini · Sources Framatex vérifiées", "gemini"
+                source, mode = f"{assistant_gemini.provider_label()} · Sources Framatex vérifiées", assistant_gemini.provider()
         except assistant_gemini.GeminiUnavailable:
-            source = "Données Framatex · Gemini indisponible"
+            source = f"Données Framatex · {assistant_gemini.provider_label()} indisponible"
 
     sections = []
     citations = []
@@ -189,6 +189,6 @@ def chat(payload: ChatRequest, request: Request, user: User = Depends(get_curren
     answer = "\n\n".join("\n".join([section["title"], *(item["text"] for item in section["items"]),
                                    *([section["note"]] if section["note"] else [])]) for section in sections)
     return {"title": "Chatbot métier" if business_only else "Framatex Assist", "answer": answer, "sections": sections, "source": source, "mode": mode,
-            "conversation": token, "interpretation": "gemini" if interpreted else "local",
+            "conversation": token, "interpretation": assistant_gemini.provider() if interpreted else "local",
             "context_launch_id": result.context.launches[0] if len(result.context.launches) == 1 else None,
             "citations": citations}
