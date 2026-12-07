@@ -2,7 +2,7 @@ name: Local Docker acceptance
 on:
   pull_request:
   push:
-    branches: [feat/local-docker-deployment]
+    branches: [feat/local-docker-deployment, feat/local-admin-mfa]
 permissions:
   contents: read
 jobs:
@@ -53,7 +53,8 @@ jobs:
         run: |
           node --check static/app.js
           node --check static/assistant.js
+          node --check static/internal-premium.js
       - name: Install application and test dependencies
         run: python -m pip install -r requirements.txt httpx pytest
       - name: Verify local greeting, exact count and list
-        run: python -m pytest -q tests/test_assistant_chat.py::test_business_greeting_and_exact_count_do_not_call_llm
+        run: python -m pytest -q tests/test_admin_mfa.py tests/test_assistant_chat.py::test_business_greeting_and_exact_count_do_not_call_llm
