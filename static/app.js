@@ -58,7 +58,8 @@ async function api(path,options={}){
   const controller=new AbortController();fxPending.add(controller);
   const method=(options.method||'GET').toUpperCase();
   // Délais : lecture 20 s ; écriture 60 s (une écriture lente n'est pas abandonnée trop tôt) ; fichiers 120 s.
-  const limit=options.body instanceof FormData?120000:method==='GET'?20000:60000;
+  const assistantRequest=method==='POST'&&/^\/api\/assistant\/(chat|guide)(?:\?|$)/.test(path);
+  const limit=assistantRequest?150000:options.body instanceof FormData?120000:method==='GET'?20000:60000;
   let expired=false;
   const timer=setTimeout(()=>{expired=true;controller.abort()},limit);
   try{
