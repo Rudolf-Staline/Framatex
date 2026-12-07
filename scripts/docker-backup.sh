@@ -42,8 +42,9 @@ paused=1
 "${dc[@]}" exec -T db pg_restore --list < "$work/database.pgdump" > /dev/null
 "${dc[@]}" run --rm --no-deps -T --entrypoint tar migrate -C /var/lib/framatex -czf - . > "$work/documents.tar.gz"
 tar -tzf "$work/documents.tar.gz" >/dev/null
-git rev-parse HEAD > "$work/git-revision.txt"
-(cd "$work" && sha256sum database.pgdump documents.tar.gz git-revision.txt > SHA256SUMS)
+web_id="$("${dc[@]}" ps -a -q web)"
+docker inspect --format '{{.Image}}' "$web_id" > "$work/running-image.txt"
+(cd "$work" && sha256sum database.pgdump documents.tar.gz running-image.txt > SHA256SUMS)
 [[ ! -e "$final" ]]
 mv "$work" "$final"
 echo "Backup complete: $final (keep .env.docker and Caddy CA separately, encrypted)"
