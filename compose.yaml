@@ -1,0 +1,165 @@
+# FRAMATEX on-premises. Only the HTTPS reverse proxy publishes a port.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+x-app: &app
+  image: ${FRAMATEX_IMAGE:-framatex:local}
+  build:
+    context: .
+  init: true
+  restart: unless-stopped
+  env_file: ${FRAMATEX_ENV_FILE:-.env.docker}
+  environment: &app-env
+    DATABASE_URL: postgresql+psycopg://framatex@db:5432/framatex
+    PGPASSWORD: ${FRAMATEX_PG_PASSWORD:?Run scripts/init-docker-env.py first}
+    FRAMATEX_DATA_DIR: /var/lib/framatex
+    FRAMATEX_STORAGE_BACKEND: local
+    FRAMATEX_ENV: production
+    FRAMATEX_API_DOCS: "0"
+    FRAMATEX_AUTO_MIGRATE: "0"
+    FRAMATEX_DB_SCHEMA: ""
+    FRAMATEX_BILAL_DB_SCHEMA: ""
+    FRAMATEX_ASSIST_GEMINI_ENABLED: "0"
+    FRAMATEX_BUSINESS_GEMINI_RANKING: "0"
+    FRAMATEX_DOCUMENT_GEMINI_ENABLED: "0"
+    FRAMATEX_DOCUMENT_GEMINI_ALLOW_TRANSMISSION: "0"
+    FRAMATEX_ASSIST_PROVIDER: ollama
+    FRAMATEX_OLLAMA_HOST: ollama
+    FRAMATEX_OLLAMA_PORT: "11434"
+    FRAMATEX_DOCUMENT_OCR_DEFERRED: "1"
+    FRAMATEX_DOCUMENT_INDEX_WORKER_ENABLED: "1"
+    FRAMATEX_COOKIE_SECURE: "1"
+    FRAMATEX_DB_POOL_SIZE: "5"
+    FRAMATEX_DB_MAX_OVERFLOW: "5"
+    FRAMATEX_WORKER_THREADS: "10"
+    FRAMATEX_PUBLIC_BASE_URL: https://${FRAMATEX_HOST:-framatex.lan}:${FRAMATEX_HTTPS_PORT:-443}
+    VERCEL: ""
+    VERCEL_ENV: ""
+  volumes:
+    - documents:/var/lib/framatex
+  networks: [backend]
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs:
+    - /tmp:size=1024m,mode=1777
+  logging: *logging
+services:
+  db:
+    image: ${FRAMATEX_DB_IMAGE:-pgvector/pgvector:pg17}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: framatex
+      POSTGRES_USER: framatex
+      POSTGRES_PASSWORD: ${FRAMATEX_PG_PASSWORD:?Set a database password}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U framatex -d framatex"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging: *logging
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["sh", "-ec", "python -m app.db upgrade && python -m app.db check"]
+    depends_on:
+      db:
+        condition: service_healthy
+  web:
+    <<: *app
+    networks: [backend, ai, frontend, mail_egress]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "scripts.docker_health", "web"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+  email:
+    <<: *app
+    networks: [backend, mail_egress]
+    depends_on:
+      web:
+        condition: service_healthy
+    command: ["python", "-m", "app.email_worker"]
+    stop_grace_period: 90s
+    healthcheck:
+      test: ["CMD", "python", "-m", "scripts.docker_health", "email"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+  ocr:
+    <<: *app
+    networks: [backend, ai]
+    depends_on:
+      web:
+        condition: service_healthy
+    command: ["python", "-m", "app.document_index_worker", "--ocr", "tesseract"]
+    stop_grace_period: 180s
+    healthcheck:
+      test: ["CMD", "python", "-m", "scripts.docker_health", "ocr"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+  ollama:
+    image: ${FRAMATEX_OLLAMA_IMAGE:-ollama/ollama:latest}
+    restart: unless-stopped
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_HOST: 0.0.0.0:11434
+    volumes:
+      - models:/root/.ollama
+    networks: [ai, model_download]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    logging: *logging
+  proxy:
+    image: ${FRAMATEX_PROXY_IMAGE:-caddy:2-alpine}
+    restart: unless-stopped
+    environment:
+      FRAMATEX_HOST: ${FRAMATEX_HOST:-framatex.lan}
+    ports:
+      - "${FRAMATEX_LAN_IP:-127.0.0.1}:${FRAMATEX_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - proxy_data:/data
+      - proxy_config:/config
+    networks: [frontend, lan]
+    depends_on:
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging: *logging
+networks:
+  backend:
+    internal: true
+  ai:
+    internal: true
+  frontend:
+    internal: true
+  mail_egress: {}
+  model_download: {}
+  lan: {}
+volumes:
+  postgres: {}
+  documents: {}
+  models: {}
+  proxy_data: {}
+  proxy_config: {}
