@@ -5,6 +5,9 @@ cd "$(dirname "$0")/.."
 project="framatex-ci-${GITHUB_RUN_ID:-$}-${GITHUB_RUN_ATTEMPT:-1}"
 export FRAMATEX_ENV_FILE=".env.docker.$project"
 export FRAMATEX_DEV_PORT="${FRAMATEX_DEV_PORT:-18080}"
+export FRAMATEX_FRONTEND_SUBNET="${FRAMATEX_SMOKE_SUBNET:-172.30.91.0/24}"
+export FRAMATEX_FRONTEND_IP_RANGE="${FRAMATEX_SMOKE_IP_RANGE:-172.30.91.128/25}"
+export FRAMATEX_PROXY_IP="${FRAMATEX_SMOKE_PROXY_IP:-172.30.91.2}"
 python3 scripts/init-docker-env.py --output "$FRAMATEX_ENV_FILE"
 dc=(docker compose --env-file "$FRAMATEX_ENV_FILE" -p "$project" -f compose.yaml -f compose.dev.yaml)
 cleanup() {
