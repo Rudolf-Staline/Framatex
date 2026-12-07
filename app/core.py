@@ -132,7 +132,7 @@ def check_password(digest: str, plain: str) -> bool:
 
 def make_token(user_id: str) -> str:
     now = datetime.now(timezone.utc)
-    return jwt.encode({"sub": user_id, "iat": now, "exp": now + timedelta(hours=8), "jti": secrets.token_hex(16)}, SECRET_KEY, algorithm="HS256")
+    return jwt.encode({"sub": user_id, "iat": now, "issued_at": now.timestamp(), "exp": now + timedelta(hours=8), "jti": secrets.token_hex(16)}, SECRET_KEY, algorithm="HS256")
 
 
 def utcnow():
@@ -170,7 +170,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)):
         if valid_after is not None:
             if valid_after.tzinfo is None:
                 valid_after = valid_after.replace(tzinfo=timezone.utc)
-            if int(payload.get("iat", 0)) < int(valid_after.timestamp()):
+            if float(payload.get("issued_at", payload.get("iat", 0))) < valid_after.timestamp():
                 raise HTTPException(401, "Session révoquée : veuillez vous reconnecter")
         # Mot de passe temporaire : seul son remplacement est possible.
         if profile.must_change_password and request.url.path not in PASSWORD_CHANGE_PATHS:
