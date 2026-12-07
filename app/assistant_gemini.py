@@ -137,7 +137,10 @@ def _generate_ollama(payload, instructions, schema, max_tokens):
         if not 1 <= port <= 65535:
             raise ValueError("invalid port")
         timeout = max(5, min(180, int(os.getenv("FRAMATEX_OLLAMA_TIMEOUT_SECONDS", "60"))))
-        response = httpx.post(f"http://127.0.0.1:{port}/api/chat", json={
+        host = os.getenv("FRAMATEX_OLLAMA_HOST", "127.0.0.1").strip()
+        if host not in {"127.0.0.1", "ollama"}:
+            raise ValueError("Ollama host must be local or the private Compose service")
+        response = httpx.post(f"http://{host}:{port}/api/chat", json={
             "model": model,
             "messages": [{"role": "system", "content": instructions},
                          {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
