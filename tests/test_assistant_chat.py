@@ -512,3 +512,25 @@ def test_business_order_count_clarifies_without_matching_gemini_plan(demo, monke
             assert result["interpretation"] == ("gemini" if failure == "list_instead_of_count" else "local")
             assert result["citations"] == []
     assert len(calls) == 1
+
+
+def test_business_greeting_and_exact_count_do_not_call_llm(demo, monkeypatch):
+    monkeypatch.setattr(assistant_gemini, "enabled", lambda: True)
+    def forbidden(*args, **kwargs):
+        pytest.fail("An exact local request must not call the model")
+    monkeypatch.setattr(assistant_gemini, "interpret", forbidden)
+    monkeypatch.setattr(assistant_gemini, "answer", forbidden)
+    with TestClient(app) as client:
+        login(client, "admin")
+        endpoint = "/api/assistant/chat?business_only=true"
+        greeting = client.post(endpoint, headers=HEADERS, json={"question": "Salut !"})
+        assert greeting.status_code == 200
+        assert "Bonjour" in greeting.json()["answer"]
+        assert greeting.json()["mode"] == "local"
+        result = client.post(endpoint, headers=HEADERS, json={"question": "Combien de commandes ?"})
+        assert result.status_code == 200
+        assert result.json()["sections"][0]["title"] == "Nombre de commandes"
+        assert result.json()["interpretation"] == "local"
+        listed = client.post(endpoint, headers=HEADERS, json={"question": "Liste les commandes consultables"})
+        assert listed.status_code == 200
+        assert listed.json()["citations"]
