@@ -13,11 +13,13 @@ import smtplib
 import socket
 import ssl
 import time
+from dataclasses import replace
 from datetime import timedelta
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 from pathlib import Path
 
+from fastapi import HTTPException
 from sqlalchemy import func, or_, select, text, update
 
 from .client_models import ClientAccount
@@ -177,6 +179,10 @@ def _mime(row, attachments):
     msg["To"] = ", ".join(_json(row.to_json, []))
     cc = _json(row.cc_json, [])
     if cc: msg["Cc"] = ", ".join(cc)
+    # Gmail API derives recipients from the raw RFC822 headers. SMTP uses its
+    # explicit envelope and smtplib strips the Bcc header when sending.
+    bcc = _json(row.bcc_json, [])
+    if bcc and row.provider == "gmail_api": msg["Bcc"] = ", ".join(bcc)
     msg["Subject"] = row.subject
     msg["Message-ID"] = row.smtp_message_id
     msg["X-FRAMATEX-Message-ID"] = row.id
@@ -234,7 +240,7 @@ def _record_result(email_id: str, worker_id: str, *, outcome: str, code: str = "
             emit_admins(db, event_key=f"email-incident:{code}", kind="email_failure",
                 title="Intervention messagerie requise", message=detail[:500], priority="urgent",
                 action_required=True, action_label="Ouvrir la messagerie", target_kind="email_message", target_id=row.id)
-            if code in {"smtp_authentication", "smtp_tls", "gmail_not_configured", "gmail_token_authorization", "gmail_authorization"}:
+            if code in {"smtp_authentication", "smtp_tls", "smtp_not_configured", "gmail_not_configured", "gmail_token_authorization", "gmail_authorization"}:
                 state = db.get(EmailSystemState, "global") or EmailSystemState(id="global")
                 db.add(state); state.suspended = True; state.suspension_reason = detail[:1000]
                 state.last_error = detail[:2000]
@@ -252,7 +258,21 @@ def process_one(email_id: str, worker_id: str):
         with SessionLocal() as db:
             row = db.get(OutgoingEmail, email_id)
             if not row or row.status != "processing" or row.locked_by != worker_id: return
-            to, cc, bcc = validate_recipients(_json(row.to_json, []), _json(row.cc_json, []), _json(row.bcc_json, []), settings)
+            # A queued real message must never bypass the current safety mode.
+            # A message created in test_real must retain its allowlist even after promotion.
+            if row.mode != "simulation" and settings.mode == "simulation":
+                _record_result(email_id, worker_id, outcome="suspended", code="email_mode_changed",
+                               detail="Envoi réel bloqué : le serveur est maintenant en simulation.")
+                return
+            effective_mode = ("simulation" if row.mode == "simulation" else
+                              "test_real" if "test_real" in {row.mode, settings.mode} else "real")
+            try:
+                to, cc, bcc = validate_recipients(_json(row.to_json, []), _json(row.cc_json, []),
+                                                   _json(row.bcc_json, []), replace(settings, mode=effective_mode))
+            except HTTPException:
+                _record_result(email_id, worker_id, outcome="suspended", code="recipient_validation",
+                               detail="Destinataires invalides ou non autorisés par la configuration actuelle.")
+                return
             attachments = _attachment_rows(db, row)
             mime = _mime(row, attachments)
             recipients = to + cc + bcc
