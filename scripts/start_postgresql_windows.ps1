@@ -20,6 +20,20 @@ if ($Demo) {
     }
 }
 $values = Import-FramatexEnv -DatabaseOverride $database -DataDirOverride $dataDir
+# Déploiement local : ne jamais basculer silencieusement le stockage documentaire.
+if ($env:FRAMATEX_STORAGE_BACKEND -and $env:FRAMATEX_STORAGE_BACKEND -ne 'local') {
+    throw 'Le démarrage local exige FRAMATEX_STORAGE_BACKEND=local. Migrer les documents explicitement avant de changer de stockage.'
+}
+$env:FRAMATEX_STORAGE_BACKEND = 'local'
+# Aucun transfert de données métier vers un LLM cloud depuis le serveur local.
+$env:FRAMATEX_ASSIST_GEMINI_ENABLED = '0'
+$env:FRAMATEX_BUSINESS_GEMINI_RANKING = '0'
+$env:FRAMATEX_DOCUMENT_GEMINI_ENABLED = '0'
+$env:FRAMATEX_DOCUMENT_GEMINI_ALLOW_TRANSMISSION = '0'
+if ($Demo) {
+    # La recette ne doit jamais expédier des messages à des clients réels.
+    $env:FRAMATEX_EMAIL_MODE = 'simulation'
+}
 $python = Get-FramatexPython
 Start-FramatexPostgres $values
 Wait-FramatexPostgres $python
