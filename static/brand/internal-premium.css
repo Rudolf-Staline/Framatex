@@ -706,3 +706,52 @@ body[aria-busy="true"] .content { cursor: progress; }
 
 /* Refonte : chiffres alignés dans tout l'espace de travail (tableaux, compteurs, indicateurs). */
 .fx-pro { font-variant-numeric: tabular-nums; }
+
+/* Dashboard folder filters: explicit styles outside the .dj workspace.
+   Shared by the general dashboard and individual order dashboards. */
+.fx-pro .dash-filters {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 3px 0; min-width: 0;
+}
+.fx-pro .dash-filters .dj-chip {
+  appearance: none; -webkit-appearance: none;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 36px; max-width: 100%; padding: 7px 12px;
+  border: 1px solid #dce4ec; border-radius: 7px;
+  background: #fff; color: #39485a; box-shadow: none;
+  font: 600 12px/1.4 var(--fx-font, sans-serif);
+  white-space: nowrap; cursor: pointer; text-align: left;
+  transition: background-color .15s, border-color .15s, color .15s;
+}
+.fx-pro .dash-filters .dj-chip:hover {
+  border-color: #aabed1; background: #f5f8fb; color: #003b70;
+}
+.fx-pro .dash-filters .dj-chip[aria-pressed="true"] {
+  border-color: #0f5294; background: #eaf2fa; color: #003b70;
+  box-shadow: inset 0 0 0 1px #0f5294;
+}
+.fx-pro .dash-filters .dj-chip .dj-dot {
+  flex: 0 0 9px; width: 9px; height: 9px; border-radius: 50%;
+}
+.fx-pro .dash-filters .dj-chip .dj-badge {
+  display: inline-grid; place-items: center; flex: 0 0 auto;
+  min-width: 22px; height: 21px; padding: 0 6px; border-radius: 5px;
+  background: #edf1f5; color: #536275;
+  font: 700 11px/1 var(--fx-font, sans-serif); font-variant-numeric: tabular-nums;
+}
+.fx-pro .dash-filters .dj-chip .dj-badge.is-missing { background: #fff0d8; color: #805000; }
+.fx-pro .dash-filters .dj-chip .dj-badge.is-pending { background: #e5effa; color: #14528c; }
+.fx-pro .dash-filters .dj-chip .dj-badge.is-duplicate { background: #fce9e9; color: #a12b34; }
+.fx-pro .dash-filters .dj-chip[aria-pressed="true"] .dj-badge {
+  background: #0f5294; color: #fff;
+}
+.fx-pro .dash-filters .dj-chip:focus-visible {
+  outline: 2px solid #0f5294; outline-offset: 3px;
+}
+@media (max-width: 600px) {
+  .fx-pro .dash-filters { gap: 6px; }
+  .fx-pro .dash-filters .dj-chip { min-height: 40px; padding: 8px 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-pro .dash-filters .dj-chip { transition: none; }
+}
