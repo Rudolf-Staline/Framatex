@@ -318,3 +318,43 @@ function renderServerUnavailable(){
  await new Promise(resolve=>window.addEventListener('DOMContentLoaded',resolve,{once:true}));
  try{state.me=await api('/api/auth/me');if(!(await paperOpenDeepLink()))await navigate('home')}catch(err){if(err.status===401)renderLogin();else renderServerUnavailable()}
 })();
+
+
+function renderAdminRecovery(){
+ const form=app.querySelector('#login-form');if(!form)return;
+ const initialEmail=form.querySelector('#email')?.value||'';
+ const replacement=document.createElement('form');
+ replacement.id='admin-recovery-form';replacement.className=form.className;
+ replacement.innerHTML=`<h2>Récupération administrateur</h2>
+ <p class="fx-auth-lead">Réservée aux comptes ayant activé la double vérification. Utilisez votre application d’authentification et un code de secours conservé hors ligne.</p>
+ <div id="recovery-status" role="alert" aria-live="polite"></div>
+ <div class="field"><label for="recovery-email">Adresse email</label><input id="recovery-email" type="email" autocomplete="username" required maxlength="254"></div>
+ <div class="field"><label for="recovery-otp">Code de sécurité (6 chiffres)</label><input id="recovery-otp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></div>
+ <div class="field"><label for="recovery-code">Code de secours à usage unique</label><input id="recovery-code" type="password" autocomplete="off" minlength="16" maxlength="128" required></div>
+ <div class="field"><label for="recovery-password">Nouveau mot de passe</label><input id="recovery-password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></div>
+ <div class="field"><label for="recovery-confirm">Confirmer le mot de passe</label><input id="recovery-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></div>
+ <button class="primary fx-auth-submit" type="submit">Réinitialiser le mot de passe</button>
+ <button type="button" class="link" id="recovery-back">Retour à la connexion</button>
+ <p class="notice">Sans ces deux preuves, contactez le service informatique. Aucun code ne sera envoyé par email.</p>`;
+ form.replaceWith(replacement);
+ replacement.querySelector('#recovery-email').value=initialEmail;
+ replacement.querySelector('#recovery-back').addEventListener('click',()=>renderLogin());
+ replacement.addEventListener('submit',async event=>{
+   event.preventDefault();
+   const button=replacement.querySelector('[type="submit"]'), status=replacement.querySelector('#recovery-status');
+   const password=replacement.querySelector('#recovery-password').value;
+   if(password!==replacement.querySelector('#recovery-confirm').value){status.textContent='Les mots de passe ne correspondent pas.';return;}
+   button.disabled=true;
+   try{
+     await api('/api/auth/recover',{method:'POST',body:JSON.stringify({
+       email:replacement.querySelector('#recovery-email').value.trim(),
+       otp:replacement.querySelector('#recovery-otp').value.trim(),
+       recovery_code:replacement.querySelector('#recovery-code').value.trim(),
+       new_password:password})});
+     state.me=null;renderLogin();
+     const target=app.querySelector('#login-error');if(target)target.textContent='Mot de passe réinitialisé. Utilisez le prochain code de votre application pour vous connecter.';
+   }catch(err){status.textContent=err.message||'Récupération impossible.';}
+   finally{button.disabled=false;}
+ });
+ replacement.querySelector('#recovery-email').focus();
+}
