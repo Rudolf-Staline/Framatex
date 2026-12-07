@@ -160,7 +160,7 @@ function bindInlineAssistant(){
  form?.addEventListener('submit',ev=>{ev.preventDefault();askGuide(form.querySelector('input')?.value,'rail')});
  app.querySelectorAll('[data-rail-question]').forEach(b=>b.addEventListener('click',()=>askGuide(b.dataset.railQuestion,'rail')));
 }
-async function assistantPage(){return faqPage()}
+async function assistantPage(){return renderAssistantPage(false)}
 async function chatbotPage(){return renderAssistantPage(true)}
 async function renderAssistantPage(business){
  const view=business?'chatbot':'assistant';
@@ -172,7 +172,7 @@ async function renderAssistantPage(business){
  if(business&&!state.launches?.length)try{state.launches=await api('/api/launches')}catch{state.launches=[]}
  if(state.view!==view)return;
  const recent=(state.launches||[]).slice(0,3);
- const title=business?'Chatbot métier':'Assistant de navigation';
+ const title=business?'Chatbot métier':'FAQ';
  const intro=business?'Questions sur les commandes, les documents et la mémoire métier, avec les sources consultées.':'Trouver une rubrique et suivre les procédures de la plateforme : réponses prédéfinies, sans IA ni lecture du contenu des documents.';
  const details=business?`<div class="assistant-context-links">${recent.map(l=>`<button data-assistant-launch="${e(l.id)}">${icon('folder')}<span><strong>${e(l.order_ref||l.name)}</strong><small>${e(l.name)}</small></span>${icon('arrow')}</button>`).join('')}</div>
    <p id="assistant-scope" role="status"></p>`:`<div class="assistant-context-links">
