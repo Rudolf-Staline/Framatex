@@ -161,6 +161,7 @@ networks:
     ipam:
       config:
         - subnet: ${FRAMATEX_FRONTEND_SUBNET:-172.30.90.0/24}
+          ip_range: ${FRAMATEX_FRONTEND_IP_RANGE:-172.30.90.128/25}
   mail_egress: {}
   model_download: {}
   lan: {}
