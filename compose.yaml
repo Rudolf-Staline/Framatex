@@ -16,6 +16,7 @@ x-app: &app
     PGPASSWORD: ${FRAMATEX_PG_PASSWORD:?Run scripts/init-docker-env.py first}
     FRAMATEX_DATA_DIR: /var/lib/framatex
     FRAMATEX_STORAGE_BACKEND: local
+    FRAMATEX_ON_PREMISES: "1"
     FRAMATEX_ENV: production
     FRAMATEX_API_DOCS: "0"
     FRAMATEX_AUTO_MIGRATE: "0"
@@ -76,7 +77,7 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-    command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
+    command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "${FRAMATEX_PROXY_IP:-172.30.90.2}"]
     healthcheck:
       test: ["CMD", "python", "-m", "scripts.docker_health", "web"]
       interval: 20s
@@ -137,7 +138,10 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - proxy_data:/data
       - proxy_config:/config
-    networks: [frontend, lan]
+    networks:
+      frontend:
+        ipv4_address: ${FRAMATEX_PROXY_IP:-172.30.90.2}
+      lan: {}
     depends_on:
       web:
         condition: service_healthy
@@ -154,6 +158,9 @@ networks:
     internal: true
   frontend:
     internal: true
+    ipam:
+      config:
+        - subnet: ${FRAMATEX_FRONTEND_SUBNET:-172.30.90.0/24}
   mail_egress: {}
   model_download: {}
   lan: {}
