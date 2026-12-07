@@ -13,13 +13,20 @@ stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 work="$(mktemp -d "$dest/.framatex-$stamp.XXXXXX")"
 final="$dest/framatex-$stamp"
 # Prevent concurrent maintenance commands for the same project.
-exec 9>"/tmp/framatex-$project-maintenance.lock"
+exec 9>"$dest/.framatex-$project-maintenance.lock"
 flock -n 9 || { echo "Maintenance already running" >&2; exit 1; }
 paused=0
+for service in db web email ocr proxy; do
+  if ! "${dc[@]}" ps --status running --services | grep -qx "$service"; then
+    echo "Expected running service missing: $service; refusing backup" >&2
+    rm -rf -- "$work"
+    exit 1
+  fi
+done
 cleanup() {
   rc=$?
   trap - EXIT
-  if (( paused )); then
+  if (( paused )) && { (( rc != 0 )) || [[ "${FRAMATEX_BACKUP_KEEP_STOPPED:-0}" != 1 ]]; }; then
     "${dc[@]}" start web email ocr proxy || rc=1
   fi
   if [[ -d "$work" ]]; then rm -rf -- "$work"; fi
