@@ -5,10 +5,10 @@ cd "$(dirname "$0")/.."
 export FRAMATEX_ENV_FILE="${FRAMATEX_ENV_FILE:-.env.docker}"
 dc=(docker compose --env-file "$FRAMATEX_ENV_FILE" -p "${COMPOSE_PROJECT_NAME:-framatex}")
 dest="${1:?Usage: bash scripts/docker-update.sh BACKUP_DIRECTORY}"
-bash scripts/docker-backup.sh "$dest"
 # Build before stopping the running app; never pull a different PostgreSQL major automatically.
 "${dc[@]}" build web
-"${dc[@]}" stop -t 180 proxy web email ocr
+# Snapshot the last state written by the old release; do not resume writers between backup and migration.
+FRAMATEX_BACKUP_KEEP_STOPPED=1 bash scripts/docker-backup.sh "$dest"
 "${dc[@]}" rm -f migrate
 "${dc[@]}" up -d --wait
 "${dc[@]}" ps
