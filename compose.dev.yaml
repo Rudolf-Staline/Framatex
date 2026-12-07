@@ -1,5 +1,7 @@
 # Use an independent project and environment file, never production volumes.
 services:
+  proxy:
+    profiles: ["proxy"]
   web:
     environment:
       FRAMATEX_ENV: development
@@ -8,7 +10,7 @@ services:
       FRAMATEX_EMAIL_MODE: simulation
       FRAMATEX_EMAIL_AUTOMATION_ENABLED: "0"
       FRAMATEX_PUBLIC_BASE_URL: http://127.0.0.1:8000
-    ports: ["127.0.0.1:8000:8000"]
+    ports: ["127.0.0.1:${FRAMATEX_DEV_PORT:-8000}:8000"]
   email:
     environment:
       FRAMATEX_EMAIL_MODE: simulation
