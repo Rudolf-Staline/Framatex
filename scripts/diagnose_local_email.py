@@ -10,11 +10,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import URL
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.pool import NullPool
 
 
 def load_local_env():
+    if os.getenv("FRAMATEX_ON_PREMISES") == "1":
+        url = make_url(os.environ["DATABASE_URL"])
+        if url.get_backend_name() != "postgresql" or url.host != "db" or os.getenv("FRAMATEX_STORAGE_BACKEND") != "local":
+            raise RuntimeError("Le diagnostic exige la base Compose locale.")
+        return url
     root = Path(__file__).resolve().parents[1]
     env = root / ".env"
     if not env.is_file():
