@@ -26,6 +26,7 @@ if ($env:FRAMATEX_STORAGE_BACKEND -and $env:FRAMATEX_STORAGE_BACKEND -ne 'local'
 }
 $env:FRAMATEX_STORAGE_BACKEND = 'local'
 # Aucun transfert de données métier vers un LLM cloud depuis le serveur local.
+$env:FRAMATEX_ASSIST_PROVIDER = 'ollama'
 $env:FRAMATEX_ASSIST_GEMINI_ENABLED = '0'
 $env:FRAMATEX_BUSINESS_GEMINI_RANKING = '0'
 $env:FRAMATEX_DOCUMENT_GEMINI_ENABLED = '0'
