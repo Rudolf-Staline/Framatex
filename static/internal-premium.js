@@ -548,7 +548,6 @@ renderLogin = function() {
         <div id="login-error" role="alert" aria-live="assertive"></div>
         <div class="field"><label for="email">Adresse email professionnelle</label><div class="fx-input-wrap">${fxIcon('mail')}<input id="email" type="email" autocomplete="username" inputmode="email" required placeholder="prenom.nom@framatex.com"></div></div>
         <div class="field"><label for="password">Mot de passe</label><div class="fx-input-wrap">${fxIcon('lock')}<input id="password" type="password" autocomplete="current-password" required placeholder="Votre mot de passe"></div></div>
-        <div class="field"><label for="otp">Code de sécurité <small>(si activé)</small></label><div class="fx-input-wrap">${fxIcon('shield')}<input id="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 chiffres"></div></div>
         <button class="primary fx-auth-submit" type="submit"><span>Se connecter</span>${fxIcon('logIn')}</button>
         <ul class="fx-auth-notes"><li>${fxIcon('shield')}<span>Les comptes sont créés par le chef FRAMATEX ; un mot de passe temporaire doit être remplacé à la première connexion.</span></li>
           <li>${fxIcon('lock')}<span>Mot de passe oublié : contactez votre responsable ou utilisez la récupération administrateur.</span></li></ul>
@@ -568,7 +567,7 @@ renderLogin = function() {
     button.innerHTML = `${fxIcon('loader', 'fx-ico fx-spin')}<span>Connexion…</span>`;
     error.innerHTML = '';
     try {
-      state.me = await api('/api/auth/login', {method: 'POST', body: JSON.stringify({email, password, otp:app.querySelector('#otp')?.value.trim()||''})});
+      state.me = await api('/api/auth/login', {method: 'POST', body: JSON.stringify({email, password})});
       state.me = await api('/api/auth/me');
       if (!(await paperOpenDeepLink())) await navigate('home');
     } catch (err) {
