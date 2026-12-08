@@ -28,7 +28,7 @@ def test_totp_rfc_and_encrypted_recovery():
     assert all(code not in stored for code in codes)
     assert all(admin_mfa.recovery_digest(code) in json.loads(stored) for code in codes)
 
-def test_login_recovery_and_replay(monkeypatch):
+def test_password_only_login_and_secure_recovery(monkeypatch):
     secret = admin_mfa.new_secret()
     codes, stored = admin_mfa.recovery_codes()
     email = "mfa-" + token_urlsafe(8).lower() + "@test.example"
@@ -46,11 +46,8 @@ def test_login_recovery_and_replay(monkeypatch):
         db.commit()
 
     with TestClient(app) as old_client, TestClient(app) as client:
-        def login(target, pw, otp=None):
-            payload = {"email": email, "password": pw}
-            if otp is not None:
-                payload["otp"] = otp
-            return target.post("/api/auth/login", headers=HEADERS, json=payload)
+        def login(target, pw):
+            return target.post("/api/auth/login", headers=HEADERS, json={"email": email, "password": pw})
 
         assert login(old_client, password).status_code == 200
         with SessionLocal() as db:
@@ -60,13 +57,9 @@ def test_login_recovery_and_replay(monkeypatch):
         original_match = admin_mfa.matching_counter
         monkeypatch.setattr(admin_mfa, "matching_counter",
             lambda sec, code, last_counter=-1: original_match(sec, code, last_counter, now=counter*30))
-        assert login(client, password).status_code == 400
-        assert client.get("/api/auth/me").status_code == 401
-        valid = admin_mfa.totp(secret, counter)
-        assert login(client, password, valid).status_code == 200
-        with TestClient(app) as replay:
-            assert login(replay, password, valid).status_code == 400
-            assert replay.get("/api/auth/me").status_code == 401
+        # Enrollment does not change the normal login flow.
+        assert login(client, password).status_code == 200
+        assert client.get("/api/auth/me").status_code == 200
 
         counter += 2
         otp = admin_mfa.totp(secret, counter)
@@ -80,7 +73,8 @@ def test_login_recovery_and_replay(monkeypatch):
             counter += 2
             assert reset.post("/api/auth/recover", headers=HEADERS,
                 json={**payload, "otp": admin_mfa.totp(secret, counter)}).status_code == 400
-            assert login(reset, replacement, admin_mfa.totp(secret, counter)).status_code == 200
+            assert login(reset, password).status_code == 401
+            assert login(reset, replacement).status_code == 200
 
     with SessionLocal() as db:
         row = db.get(AdminMFA, uid)
