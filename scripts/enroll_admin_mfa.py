@@ -27,7 +27,7 @@ def main():
         email = user.email
         exists = db.get(AdminMFA, user_id) is not None
         if exists and not args.replace:
-            raise SystemExit("MFA déjà activé. Utilisez --replace uniquement sous supervision IT.")
+            raise SystemExit("Récupération sécurisée déjà activée. Utilisez --replace uniquement sous supervision IT.")
     secret = new_secret()
     print("Dans une application d'authentification TOTP, ajouter manuellement :")
     print("Compte :", email, "\nClé secrète :", secret, "\nType : TOTP, 6 chiffres, 30 secondes, SHA1.")
@@ -51,7 +51,7 @@ def main():
         revoke_sessions(db, user)
         audit(db, user, "security.mfa.enroll", "user", user_id, {"replaced": exists})
         db.commit()
-    print("MFA activé. Attendez le prochain code TOTP avant de vous reconnecter.")
+    print("Double vérification de récupération activée. La connexion habituelle reste inchangée.")
     print("Codes de récupération à usage unique : conservez-les hors ligne, séparément du téléphone.")
     for code in codes:
         print(code)
