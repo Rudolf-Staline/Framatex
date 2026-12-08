@@ -212,7 +212,6 @@ def doc_out(d: Document):
 class LoginPayload(BaseModel):
     email: str = Field(max_length=254)
     password: str = Field(max_length=256)
-    otp: str = Field(default="", max_length=16)
 
 class LaunchPayload(BaseModel):
     name: str = Field(min_length=2, max_length=180)
@@ -277,12 +276,6 @@ def login(payload: LoginPayload, response: Response, request: Request, db: Sessi
     if not user or not user.active or not check_password(user.password_hash, payload.password):
         record_login_failure(key)
         raise HTTPException(401, "Identifiants incorrects")
-    from .admin_mfa import locked_record, verify
-    factor = locked_record(db, user.id)
-    if factor is not None:
-        if not payload.otp:
-            raise HTTPException(400, "Saisissez le code de votre application d’authentification.")
-        verify(db, factor, payload.otp)
     clear_login_failures(key)
     response.set_cookie(COOKIE, make_token(user.id), max_age=8*3600, httponly=True, secure=os.getenv("FRAMATEX_COOKIE_SECURE") == "1", samesite="strict", path="/")
     audit(db, user, "session.login", "user", user.id)
